@@ -15,3 +15,18 @@
 .pair-values{display:grid;grid-template-columns:1.15fr .9fr .7fr;gap:5px;align-items:center;text-align:right;font-size:10px;font-variant-numeric:tabular-nums;white-space:nowrap;font-weight:650}
 .pair-values.pos{color:#20d18a}.pair-values.neg{color:#ff6578}.pair-values.neutral{color:#aabbd0}
 @media(max-width:650px){.pair-picker-list{max-height:180px}.pair-option{grid-template-columns:15px 18px minmax(64px,.9fr) minmax(0,2.1fr);gap:4px;min-height:21px;padding:3px 6px}.pair-star{font-size:11px}.pair-coin{width:15px;height:15px;font-size:8px}.pair-symbol{font-size:9px}.pair-values{font-size:9px;gap:3px}}
+
+/* Current signal + selected pair levels: match user's hand-drawn layout */
+.signal-card{grid-template-columns:minmax(0,32%) minmax(0,68%);gap:10px;align-items:stretch}
+.signal-wrap{min-height:112px;padding:8px 5px}
+.signal-wrap span{font-size:9px}
+.signal{font-size:clamp(23px,3.6vw,34px);color:#ffd34f;white-space:nowrap}
+.signal.no-trade{color:#ffd34f}.signal.buy{color:#29dc83}.signal.sell{color:#ff6478}
+.selected-levels{min-width:0;border:1px solid #31577f;border-radius:7px;padding:8px;background:linear-gradient(140deg,#0b2141,#0a1a34)}
+.levels-heading{font-size:11px;font-weight:750;letter-spacing:.5px;color:#b9d9fa;margin:0 0 9px}
+.levels{display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr;gap:8px;align-content:stretch}
+.levels p{min-width:0;display:flex;align-items:center;justify-content:space-between;gap:5px;margin:0;padding:7px 8px;border:1px solid #31577f;border-radius:5px;background:#0a1b35;font-size:10px}
+.levels p span{color:#a9bfd9}.levels b{font-size:10px}
+.strength{display:none}
+@media(max-width:650px){.signal-card{grid-template-columns:minmax(0,32%) minmax(0,68%);gap:6px;padding:6px}.signal-wrap{min-height:94px;padding:5px 2px}.signal{font-size:clamp(18px,5.2vw,27px)}.selected-levels{padding:6px}.levels-heading{font-size:9px;margin-bottom:6px}.levels{gap:5px}.levels p{padding:6px 5px;font-size:9px}.levels p span,.levels b{font-size:9px}}
+@media(max-width:360px){.signal-card{grid-template-columns:minmax(0,31%) minmax(0,69%)}.signal{font-size:17px}.levels p{padding:5px 4px}.levels p span,.levels b{font-size:8px}}

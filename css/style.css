@@ -30,3 +30,7 @@
 .strength{display:none}
 @media(max-width:650px){.signal-card{grid-template-columns:minmax(0,32%) minmax(0,68%);gap:6px;padding:6px}.signal-wrap{min-height:94px;padding:5px 2px}.signal{font-size:clamp(18px,5.2vw,27px)}.selected-levels{padding:6px}.levels-heading{font-size:9px;margin-bottom:6px}.levels{gap:5px}.levels p{padding:6px 5px;font-size:9px}.levels p span,.levels b{font-size:9px}}
 @media(max-width:360px){.signal-card{grid-template-columns:minmax(0,31%) minmax(0,69%)}.signal{font-size:17px}.levels p{padding:5px 4px}.levels p span,.levels b{font-size:8px}}
+
+/* Selected pair price colors */
+#entry,#target-one,#target-two{color:#29dc83!important}
+#stoploss{color:#ff6478!important}

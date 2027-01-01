@@ -35,3 +35,6 @@ document.querySelectorAll('[data-market]').forEach(b=>b.addEventListener('click'
 .pair-values.pos{color:#20d18a}.pair-values.neg{color:#ff6578}.pair-values.neutral{color:#aabbd0}
 .pair-picker-toggle{font-size:11px;padding:7px 9px}
 @media(max-width:650px){.pair-picker-list{max-height:180px}.pair-option{grid-template-columns:15px 18px minmax(64px,.9fr) minmax(0,2.1fr);gap:4px;min-height:21px;padding:3px 6px}.pair-star{font-size:11px}.pair-coin{width:15px;height:15px;font-size:8px}.pair-symbol{font-size:9px}.pair-values{font-size:9px;gap:3px}}
+
+/* Keep expanded pair list in document flow, like the supplied sample */
+.pair-picker-list{position:relative;top:auto;left:auto;right:auto;margin-top:2px;box-shadow:none}

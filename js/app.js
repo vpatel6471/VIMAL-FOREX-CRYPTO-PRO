@@ -121,8 +121,9 @@ function initPriceChart(){
 }
 function updatePriceChart(c,symbol){
  initPriceChart();
+ const chartHost=$('price-chart');const placeholder=chartHost&&chartHost.querySelector('.chart-placeholder');if(placeholder)placeholder.remove();
  $('chart-title').textContent=symbol;
- $('chart-price').textContent=c.length?price(c[c.length-1].c):'—';
+ $('chart-price').textContent=c.length?price(c[c.length-1].c):'—';if($('chart-status'))$('chart-status').textContent=c.length?'5-minute candles loaded':'Waiting for candle data';
  if(!candleSeries)return;
  const data=c.filter(bar=>Number.isFinite(Number(bar.t))&&Number.isFinite(Number(bar.o))&&Number.isFinite(Number(bar.h))&&Number.isFinite(Number(bar.l))&&Number.isFinite(Number(bar.c))).map(bar=>({time:Math.floor(Number(bar.t)/1000),open:Number(bar.o),high:Number(bar.h),low:Number(bar.l),close:Number(bar.c)}));
  candleSeries.setData(data);

@@ -54,7 +54,7 @@ function priceStructure(c){
   if(levels[i].l<=levels[i-1].l&&levels[i].l<levels[i+1].l)lows.push(levels[i].l);
  }
  const entry=c[n-1].c,above=highs.filter(levelValue=>levelValue>entry).sort((a,b)=>a-b),below=lows.filter(levelValue=>levelValue<entry).sort((a,b)=>b-a);
- return {sideways:efficiency<.18,trend,efficiency,roomUp:above.length?above[0]-entry:Infinity,roomDown:below.length?entry-below[0]:Infinity};
+ return {sideways:efficiency<.12,trend,efficiency,roomUp:above.length?above[0]-entry:Infinity,roomDown:below.length?entry-below[0]:Infinity};
 }
 function calculate(c,patternOverride=null){
  if(!Array.isArray(c)||c.length<30)throw Error('Not enough valid candles for indicator calculation');
@@ -70,7 +70,7 @@ function calculate(c,patternOverride=null){
  const entryPrice=closes[lastIndex],atrNow=aTRValue(c),stopPrice=pattern[0]===1?Math.min(swingLow,entryPrice-atrNow*1.5):pattern[0]===-1?Math.max(swingHigh,entryPrice+atrNow*1.5):null;
  const riskValue=stopPrice===null?0:Math.abs(entryPrice-stopPrice),structure=priceStructure(c);
  const availableRoom=pattern[0]===1?structure.roomUp:pattern[0]===-1?structure.roomDown:0;
- const rewardRiskClear=riskValue>0&&(availableRoom===Infinity||availableRoom>=2*riskValue);
+ const rewardRiskClear=riskValue>0&&(availableRoom===Infinity||availableRoom>=1.5*riskValue);
  return {p:pattern,st:trend,md:macdDirection,m:macdLine[lastIndex],sig:signalLine[lastIndex],last:entryPrice,stop:stopPrice,risk:riskValue,t1:entryPrice+(pattern[0]===1?1:-1)*riskValue,t2:entryPrice+(pattern[0]===1?2:-2)*riskValue,atr:aTRValue(c),structure,rrClear:rewardRiskClear};
 }
 
@@ -96,7 +96,7 @@ function adxValue(c,n=14){if(!Array.isArray(c)||c.length<n*2+2)return {adx:0,plu
 function volumeConfirmed(c){
  if(c.length<22)return false;
  const avg=c.slice(-21,-1).reduce((sum,x)=>sum+Number(x.v||0),0)/20;
- return avg>0&&Number(c[c.length-1].v||0)>=avg*1.1;
+ return avg>0&&Number(c[c.length-1].v||0)>=avg;
 }
 async function fetchSignalBars(symbol,interval,limit=300){
  const isCrypto=cryptoPairs.includes(symbol);
@@ -121,8 +121,8 @@ async function evaluateSignal(symbol,c){
  const trend15=emaTrend(m15),trend1h=emaTrend(h1),trend5=emaTrend(c);
  const volumeOk=!cryptoPairs.includes(symbol)||volumeConfirmed(c);
  const rsi=rsiValue(c,14),adx=adxValue(c,14);
- const rsiOk=pattern[0]===1?rsi>=52&&rsi<70:pattern[0]===-1?rsi<=48&&rsi>30:false;
- const adxOk=adx.adx>=18&&(pattern[0]===1?adx.plusDI>adx.minusDI:pattern[0]===-1?adx.minusDI>adx.plusDI:false);
+ const rsiOk=pattern[0]===1?rsi>=50&&rsi<72:pattern[0]===-1?rsi<=50&&rsi>28:false;
+ const adxOk=adx.adx>=15&&(pattern[0]===1?adx.plusDI>adx.minusDI:pattern[0]===-1?adx.minusDI>adx.plusDI:false);
  const checks=[pattern[0],x.st,x.md];
  const sameDirection=pattern[0]!==0&&x.st===pattern[0]&&x.md===pattern[0];
  const htfOk=trend15!==0&&trend15===trend1h&&trend15===pattern[0]&&trend5===pattern[0];
@@ -136,7 +136,7 @@ async function evaluateSignal(symbol,c){
   if(!rsiOk)reasons.push('RSI momentum not confirmed');
   if(!adxOk)reasons.push('ADX trend strength/direction weak');
   if(x.structure.sideways)reasons.push('Sideways filter');
-  if(x.structure.trend!==pattern[0])reasons.push('Price slope trend mismatch');
+  
   if(!x.rrClear)reasons.push('1:2 room filter');
   if(!(x.risk>0))reasons.push('Invalid stop/risk');
  }
@@ -415,8 +415,8 @@ runBacktest=async function(){
    let p=candle(hist);if(!p[0]){const r=breakoutRetest(hist);if(r[0])p=r}
    const d=p[0];if(!d)continue;
    const x=calculate(hist,p);
-   const rv=rsiValue(hist,14),av=adxValue(hist,14),rsiPass=d===1?rv>=52&&rv<70:rv<=48&&rv>30,adxPass=av.adx>=18&&(d===1?av.plusDI>av.minusDI:av.minusDI>av.plusDI);
-   if(x.st!==d||x.md!==d||x.structure.sideways||x.structure.trend!==d||!x.rrClear||!(x.risk>0)||!rsiPass||!adxPass)continue;
+   const rv=rsiValue(hist,14),av=adxValue(hist,14),rsiPass=d===1?rv>=50&&rv<72:rv<=50&&rv>28,adxPass=av.adx>=15&&(d===1?av.plusDI>av.minusDI:av.minusDI>av.plusDI);
+   if(x.st!==d||x.md!==d||x.structure.sideways||!x.rrClear||!(x.risk>0)||!rsiPass||!adxPass)continue;
    if(crypto&&!volumeConfirmed(hist))continue;
    if(emaTrend(hist)!==d||emaTrend(m15.filter(b=>b.t+900000<=end))!==d||emaTrend(h1.filter(b=>b.t+3600000<=end))!==d)continue;
    let sl=x.stop,hit1=false,R=null,j=i+1;
@@ -466,9 +466,9 @@ $('search').addEventListener('input',()=>{
    let p=candle(hist);if(!p[0]){const r=breakoutRetest(hist);if(r[0])p=r}
    const d=p[0];if(!d)continue;
    const x=calculate(hist,p),rv=rsiValue(hist,14),av=adxValue(hist,14);
-   const rsiPass=d===1?rv>=52&&rv<70:rv<=48&&rv>30;
-   const adxPass=av.adx>=18&&(d===1?av.plusDI>av.minusDI:av.minusDI>av.plusDI);
-   if(x.st!==d||x.md!==d||x.structure.sideways||x.structure.trend!==d||!x.rrClear||!(x.risk>0)||emaTrend(hist)!==d||!rsiPass||!adxPass)continue;
+   const rsiPass=d===1?rv>=50&&rv<72:rv<=50&&rv>28;
+   const adxPass=av.adx>=15&&(d===1?av.plusDI>av.minusDI:av.minusDI>av.plusDI);
+   if(x.st!==d||x.md!==d||x.structure.sideways||!x.rrClear||!(x.risk>0)||emaTrend(hist)!==d||!rsiPass||!adxPass)continue;
    while(a<m15.length&&m15[a].t+TF['15m']<=end)a++;
    while(b<h1.length&&h1[b].t+TF['1h']<=end)b++;
    if(emaTrend(m15.slice(Math.max(0,a-299),a))!==d||emaTrend(h1.slice(Math.max(0,b-299),b))!==d)continue;

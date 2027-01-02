@@ -121,14 +121,17 @@ async function evaluateSignal(symbol,c){
  const sameDirection=pattern[0]!==0&&x.st===pattern[0]&&x.md===pattern[0];
  const htfOk=trend15!==0&&trend15===trend1h&&trend15===pattern[0]&&trend5===pattern[0];
  const reasons=[];
- if(!pattern[0])reasons.push('No candle/retest pattern');
- if(pattern[0]&&(x.st!==pattern[0]||x.md!==pattern[0]))reasons.push('Supertrend/MACD mismatch');
- if(!htfOk)reasons.push('EMA 5m/15m/1h not aligned');
- if(!volumeOk)reasons.push('Crypto volume below threshold');
- if(x.structure.sideways)reasons.push('Sideways filter');
- if(pattern[0]&&x.structure.trend!==pattern[0])reasons.push('Price slope trend mismatch');
- if(!x.rrClear)reasons.push('1:2 room filter');
- if(!(x.risk>0))reasons.push('Invalid stop/risk');
+ if(!pattern[0]){
+  reasons.push('No candle/retest pattern');
+ }else{
+  if(x.st!==pattern[0]||x.md!==pattern[0])reasons.push('Supertrend/MACD mismatch');
+  if(!htfOk)reasons.push('EMA 5m/15m/1h not aligned');
+  if(!volumeOk)reasons.push('Crypto volume below threshold');
+  if(x.structure.sideways)reasons.push('Sideways filter');
+  if(x.structure.trend!==pattern[0])reasons.push('Price slope trend mismatch');
+  if(!x.rrClear)reasons.push('1:2 room filter');
+  if(!(x.risk>0))reasons.push('Invalid stop/risk');
+ }
  const filtersPass=reasons.length===0;
  return {...x,p:pattern,trend5,trend15,trend1h,volumeOk,htfOk,filtersPass,checks,reasons};
 }

@@ -115,8 +115,7 @@ function initPriceChart(){
 }
 function connectSelectedTradeStream(symbol){
  if(tradeSock){try{tradeSock.close()}catch{}tradeSock=null;}
- liveChartBar=null;liveChartSymbol=symbol;
- if(market!=='crypto')return;
+ if(market!=='crypto'){liveChartBar=null;liveChartSymbol=symbol;return;}
  try{
   tradeSock=new WebSocket('wss://stream.binance.com:9443/ws/'+symbol.toLowerCase()+'@aggTrade');
   tradeSock.onmessage=event=>{

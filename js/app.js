@@ -70,7 +70,7 @@ function calculate(c,patternOverride=null){
  const entryPrice=closes[lastIndex],atrNow=aTRValue(c),stopPrice=pattern[0]===1?Math.min(swingLow,entryPrice-atrNow*1.5):pattern[0]===-1?Math.max(swingHigh,entryPrice+atrNow*1.5):null;
  const riskValue=stopPrice===null?0:Math.abs(entryPrice-stopPrice),structure=priceStructure(c);
  const availableRoom=pattern[0]===1?structure.roomUp:pattern[0]===-1?structure.roomDown:0;
- const rewardRiskClear=Number.isFinite(availableRoom)&&riskValue>0&&availableRoom>=2*riskValue;
+ const rewardRiskClear=riskValue>0&&(availableRoom===Infinity||availableRoom>=2*riskValue);
  return {p:pattern,st:trend,md:macdDirection,m:macdLine[lastIndex],sig:signalLine[lastIndex],last:entryPrice,stop:stopPrice,risk:riskValue,t1:entryPrice+(pattern[0]===1?1:-1)*riskValue,t2:entryPrice+(pattern[0]===1?2:-2)*riskValue,atr:aTRValue(c),structure,rrClear:rewardRiskClear};
 }
 

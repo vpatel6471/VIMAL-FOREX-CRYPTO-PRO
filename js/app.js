@@ -90,6 +90,9 @@ function breakoutRetest(c){
  if(down&&last.h>=support-a*.25&&last.c<support)return [-1,'Support breakdown + retest'];
  return [0,'No breakout retest'];
 }
+
+function rsiValue(c,n=14){if(!Array.isArray(c)||c.length<n+1)return 50;let gain=0,loss=0;for(let i=1;i<=n;i++){const d=c[i].c-c[i-1].c;if(d>0)gain+=d;else loss-=d;}let ag=gain/n,al=loss/n;for(let i=n+1;i<c.length;i++){const d=c[i].c-c[i-1].c;ag=(ag*(n-1)+Math.max(d,0))/n;al=(al*(n-1)+Math.max(-d,0))/n;}return al===0?100:100-100/(1+ag/al);}
+function adxValue(c,n=14){if(!Array.isArray(c)||c.length<n*2+2)return {adx:0,plusDI:0,minusDI:0};const tr=[],pdm=[],mdm=[];for(let i=1;i<c.length;i++){const up=c[i].h-c[i-1].h,down=c[i-1].l-c[i].l;tr.push(Math.max(c[i].h-c[i].l,Math.abs(c[i].h-c[i-1].c),Math.abs(c[i].l-c[i-1].c)));pdm.push(up>down&&up>0?up:0);mdm.push(down>up&&down>0?down:0);}let st=tr.slice(0,n).reduce((a,b)=>a+b,0),sp=pdm.slice(0,n).reduce((a,b)=>a+b,0),sm=mdm.slice(0,n).reduce((a,b)=>a+b,0);const dx=[];for(let i=n;i<tr.length;i++){if(i>n){st=st-st/n+tr[i];sp=sp-sp/n+pdm[i];sm=sm-sm/n+mdm[i];}const plus=st?100*sp/st:0,minus=st?100*sm/st:0,den=plus+minus;dx.push(den?100*Math.abs(plus-minus)/den:0);}if(dx.length<n)return {adx:0,plusDI:0,minusDI:0};let adx=dx.slice(0,n).reduce((a,b)=>a+b,0)/n;for(let i=n;i<dx.length;i++)adx=(adx*(n-1)+dx[i])/n;return {adx,plusDI:st?100*sp/st:0,minusDI:st?100*sm/st:0};}
 function volumeConfirmed(c){
  if(c.length<22)return false;
  const avg=c.slice(-21,-1).reduce((sum,x)=>sum+Number(x.v||0),0)/20;
@@ -117,6 +120,9 @@ async function evaluateSignal(symbol,c){
  const x=calculate(c,pattern);
  const trend15=emaTrend(m15),trend1h=emaTrend(h1),trend5=emaTrend(c);
  const volumeOk=!cryptoPairs.includes(symbol)||volumeConfirmed(c);
+ const rsi=rsiValue(c,14),adx=adxValue(c,14);
+ const rsiOk=pattern[0]===1?rsi>=52&&rsi<70:pattern[0]===-1?rsi<=48&&rsi>30:false;
+ const adxOk=adx.adx>=18&&(pattern[0]===1?adx.plusDI>adx.minusDI:pattern[0]===-1?adx.minusDI>adx.plusDI:false);
  const checks=[pattern[0],x.st,x.md];
  const sameDirection=pattern[0]!==0&&x.st===pattern[0]&&x.md===pattern[0];
  const htfOk=trend15!==0&&trend15===trend1h&&trend15===pattern[0]&&trend5===pattern[0];
@@ -127,13 +133,15 @@ async function evaluateSignal(symbol,c){
   if(x.st!==pattern[0]||x.md!==pattern[0])reasons.push('Supertrend/MACD mismatch');
   if(!htfOk)reasons.push('EMA 5m/15m/1h not aligned');
   if(!volumeOk)reasons.push('Crypto volume below threshold');
+  if(!rsiOk)reasons.push('RSI momentum not confirmed');
+  if(!adxOk)reasons.push('ADX trend strength/direction weak');
   if(x.structure.sideways)reasons.push('Sideways filter');
   if(x.structure.trend!==pattern[0])reasons.push('Price slope trend mismatch');
   if(!x.rrClear)reasons.push('1:2 room filter');
   if(!(x.risk>0))reasons.push('Invalid stop/risk');
  }
  const filtersPass=reasons.length===0;
- return {...x,p:pattern,trend5,trend15,trend1h,volumeOk,htfOk,filtersPass,checks,reasons};
+ return {...x,p:pattern,trend5,trend15,trend1h,volumeOk,htfOk,rsi,rsiOk,adx,adxOk,filtersPass,checks,reasons};
 }
 
 let priceChart=null,candleSeries=null,tradeSock=null,liveChartBar=null,liveChartSymbol='';
@@ -205,7 +213,7 @@ function updatePriceChart(c,symbol,formingBar=null){
 window.addEventListener('resize',()=>{if(priceChart){const host=$('price-chart');priceChart.applyOptions({width:host.clientWidth,height:host.clientHeight||380});}});
 
 function put(id,value,note,dir){$(id).textContent=value;$(id+'-note').textContent=note;$(id).className=dir>0?'bull':dir<0?'bear':'neutral'}
-function resetAnalysis(message){$('selected').textContent=message;$('entry').textContent='—';$('target-one').textContent='—';$('target-two').textContent='—';$('stoploss').textContent='—';$('strength-value').textContent='0 / 3';$('strength-bar').style.width='0%';$('agreement').textContent='Waiting';$('agreement-note').textContent='Select a pair to calculate the three indicators.';$('agreement-bar').style.width='0%';$('signal').textContent='NO TRADE';$('signal').className='signal no-trade';['candle','st','macd','ema5','ema15','ema1h','volume-check'].forEach(id=>{if($(id))put(id,'—','Waiting for supported data',0)});$('refresh').disabled=true;$('updated').textContent='No analysis available'}
+function resetAnalysis(message){$('selected').textContent=message;$('entry').textContent='—';$('target-one').textContent='—';$('target-two').textContent='—';$('stoploss').textContent='—';$('strength-value').textContent='0 / 3';$('strength-bar').style.width='0%';$('agreement').textContent='Waiting';$('agreement-note').textContent='Select a pair to calculate the three indicators.';$('agreement-bar').style.width='0%';$('signal').textContent='NO TRADE';$('signal').className='signal no-trade';['candle','st','macd','ema5','ema15','ema1h','volume-check','rsi','adx'].forEach(id=>{if($(id))put(id,'—','Waiting for supported data',0)});$('refresh').disabled=true;$('updated').textContent='No analysis available'}
 async function analyzePair(symbol){
  chosen=symbol;updateOverview();$('asset-title').textContent=symbol;$('selected').textContent=symbol+' · Loading 5m + 15m + 1h confirmation…';$('signal').textContent='NO TRADE';$('signal').className='signal';$('refresh').disabled=true;
  try{
@@ -220,9 +228,11 @@ async function analyzePair(symbol){
   put('ema15',x.trend15>0?'BULLISH':x.trend15<0?'BEARISH':'MIXED','EMA 50 / 200 · 15m',x.trend15);
   put('ema1h',x.trend1h>0?'BULLISH':x.trend1h<0?'BEARISH':'MIXED','EMA 50 / 200 · 1h',x.trend1h);
   put('volume-check',cryptoPairs.includes(symbol)?(x.volumeOk?'CONFIRMED':'LOW'):'N/A · FX',cryptoPairs.includes(symbol)?'Last closed volume vs 20-bar average':'Tick volume not used as spread data is unavailable',x.volumeOk?1:0);
+  put('rsi',x.rsi.toFixed(1),'RSI 14 · '+(x.rsiOk?'Momentum confirmed':'Waiting for direction'),x.rsiOk?x.p[0]:0);
+  put('adx',x.adx.adx.toFixed(1),'ADX 14 · +DI '+x.adx.plusDI.toFixed(1)+' / −DI '+x.adx.minusDI.toFixed(1),x.adxOk?x.p[0]:0);
   const isCrypto=cryptoPairs.includes(symbol),scoreParts=[x.p[0]!==0,x.st!==0,x.md!==0,x.trend5===x.p[0]&&x.p[0]!==0,x.trend15===x.p[0]&&x.p[0]!==0,x.trend1h===x.p[0]&&x.p[0]!==0];if(isCrypto)scoreParts.push(x.volumeOk);const score=scoreParts.filter(Boolean).length,scoreTotal=scoreParts.length,agree=score,buy=x.filtersPass&&x.p[0]===1,sell=x.filtersPass&&x.p[0]===-1,signalText=buy?'BUY':sell?'SELL':'NO TRADE';
   $('signal').textContent=signalText;$('signal').className='signal '+(buy?'buy':sell?'sell':'no-trade');
-  const reason= !x.htfOk?'15m / 1h EMA trend not aligned':!x.volumeOk?'Crypto volume confirmation failed':x.structure.sideways?'Sideways market':!x.rrClear?'Insufficient 1:2 room':!x.p[0]?'No confirmed pattern / retest':!x.st||!x.md?'Indicator confirmation incomplete':'Trend / momentum mismatch';
+  const reason= !x.p[0]?'No candle/retest pattern':!x.htfOk?'15m / 1h EMA trend not aligned':!x.volumeOk?'Crypto volume confirmation failed':!x.rsiOk?'RSI momentum not confirmed':!x.adxOk?'ADX trend strength/direction weak':x.structure.sideways?'Sideways market':!x.rrClear?'Insufficient 1:2 room':!x.st||!x.md?'Indicator confirmation incomplete':'Trend / momentum mismatch';
   $('selected').textContent=signalText+' · '+(buy||sell?'All filters confirmed.':reason)+' · 5m entry';$('diagnostic').textContent=buy||sell?'All signal filters passed.':('Blocked by: '+x.reasons.join(' · '));
   $('entry').textContent=buy||sell?price(x.last):'—';$('target-one').textContent=buy||sell?price(x.t1):'—';$('target-two').textContent=buy||sell?price(x.t2):'—';$('stoploss').textContent=buy||sell?price(x.stop):'—';
   $('strength-value').textContent=agree+' / '+scoreTotal;$('strength-bar').style.width=(agree/scoreTotal*100)+'%';
@@ -351,7 +361,7 @@ analyzePair=function(symbol){
   delete lastResult[symbol];
   await oldAnalyze(symbol);
   const x=lastResult[symbol];if(!x||chosen!==symbol)return;
-  const d=x.p[0],parts=[d!==0,d!==0&&x.st===d,d!==0&&x.md===d,d!==0&&x.trend5===d,d!==0&&x.trend15===d,d!==0&&x.trend1h===d];
+  const d=x.p[0],parts=[d!==0,d!==0&&x.st===d,d!==0&&x.md===d,d!==0&&x.trend5===d,d!==0&&x.trend15===d,d!==0&&x.trend1h===d,x.rsiOk,x.adxOk];
   if(cryptoPairs.includes(symbol))parts.push(x.volumeOk);
   const score=parts.filter(Boolean).length,pct=score/parts.length*100+'%';
   $('strength-value').textContent=score+' / '+parts.length;
@@ -405,7 +415,8 @@ runBacktest=async function(){
    let p=candle(hist);if(!p[0]){const r=breakoutRetest(hist);if(r[0])p=r}
    const d=p[0];if(!d)continue;
    const x=calculate(hist,p);
-   if(x.st!==d||x.md!==d||x.structure.sideways||x.structure.trend!==d||!x.rrClear||!(x.risk>0))continue;
+   const rv=rsiValue(hist,14),av=adxValue(hist,14),rsiPass=d===1?rv>=52&&rv<70:rv<=48&&rv>30,adxPass=av.adx>=18&&(d===1?av.plusDI>av.minusDI:av.minusDI>av.plusDI);
+   if(x.st!==d||x.md!==d||x.structure.sideways||x.structure.trend!==d||!x.rrClear||!(x.risk>0)||!rsiPass||!adxPass)continue;
    if(crypto&&!volumeConfirmed(hist))continue;
    if(emaTrend(hist)!==d||emaTrend(m15.filter(b=>b.t+900000<=end))!==d||emaTrend(h1.filter(b=>b.t+3600000<=end))!==d)continue;
    let sl=x.stop,hit1=false,R=null,j=i+1;

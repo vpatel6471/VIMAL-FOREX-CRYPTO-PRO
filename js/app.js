@@ -439,3 +439,67 @@ $('search').addEventListener('input',()=>{
  const q=$('search').value.trim().toUpperCase();
  $('pairs').innerHTML=forexPairs.filter(s=>s.includes(q)).map(s=>{const t=tickers.get(s);return '<tr><td><button class="pair" data-forex="'+s+'">'+s+'</button></td><td>'+(t?price(t.c):'—')+'</td><td>'+(t?t.pct.toFixed(2)+'%':'—')+'</td><td>'+(t?'LIVE':'DATA NEEDED')+'</td></tr>'}).join('')||'<tr><td colspan="4">No matching Forex pair.</td></tr>';
 });
+
+;/* ===== 30-day backtest, 12 crypto pairs: aligned with live six-indicator strategy ===== */
+(function(){
+ const TF={'5m':300000,'15m':900000,'1h':3600000};
+ async function history(symbol,interval,from){
+  let all=[],end=Date.now();
+  while(true){
+   const r=await fetchTimeout(API+'/klines?symbol='+symbol+'&interval='+interval+'&limit=1000&endTime='+end);
+   if(!r.ok)throw Error('HTTP '+r.status);
+   const raw=await r.json();if(!Array.isArray(raw)||!raw.length)break;
+   all=raw.map(k=>({t:k[0],o:+k[1],h:+k[2],l:+k[3],c:+k[4],v:+k[5]})).concat(all);
+   if(raw[0][0]<=from||raw.length<1000)break;
+   end=raw[0][0]-1;
+  }
+  return all.filter(b=>b.t>=from&&b.t+TF[interval]<=Date.now());
+ }
+ async function testPair(symbol,start){
+  const [c,m15,h1]=await Promise.all(Object.keys(TF).map(i=>history(symbol,i,start-300*TF[i])));
+  const out={n:0,win:0,loss:0,even:0,net:0};
+  let a=0,b=0;
+  for(let i=499;i<c.length-1;i++){
+   if(i%300===0)await new Promise(r=>setTimeout(r,0));
+   if(c[i].t<start||!volumeConfirmed(c.slice(i-21,i+1)))continue;
+   const hist=c.slice(i-498,i+1),end=c[i].t+TF['5m'];
+   let p=candle(hist);if(!p[0]){const r=breakoutRetest(hist);if(r[0])p=r}
+   const d=p[0];if(!d)continue;
+   const x=calculate(hist,p),rv=rsiValue(hist,14),av=adxValue(hist,14);
+   const rsiPass=d===1?rv>=52&&rv<70:rv<=48&&rv>30;
+   const adxPass=av.adx>=18&&(d===1?av.plusDI>av.minusDI:av.minusDI>av.plusDI);
+   if(x.st!==d||x.md!==d||x.structure.sideways||x.structure.trend!==d||!x.rrClear||!(x.risk>0)||emaTrend(hist)!==d||!rsiPass||!adxPass)continue;
+   while(a<m15.length&&m15[a].t+TF['15m']<=end)a++;
+   while(b<h1.length&&h1[b].t+TF['1h']<=end)b++;
+   if(emaTrend(m15.slice(Math.max(0,a-299),a))!==d||emaTrend(h1.slice(Math.max(0,b-299),b))!==d)continue;
+   let sl=x.stop,hit1=false,R=null,j=i+1;
+   for(;j<c.length;j++){const k=c[j];
+    if(d>0?k.l<=sl:k.h>=sl){R=hit1?0:-1;break}
+    if(d>0?k.h>=x.t2:k.l<=x.t2){R=2;break}
+    if(!hit1&&(d>0?k.h>=x.t1:k.l<=x.t1)){hit1=true;sl=x.last}
+   }
+   if(R===null)break;
+   out.n++;if(R>0)out.win++;else if(R<0)out.loss++;else out.even++;
+   out.net+=R-0.002*x.last/x.risk;i=j;
+  }
+  return out;
+ }
+ if(document.getElementById('backtest-30-run'))return;
+ const btn=document.createElement('button');
+ btn.id='backtest-30-run';btn.type='button';btn.textContent='30-Day Backtest (12 Crypto)';
+ btn.className=$('backtest-run').className;
+ $('backtest-run').after(btn);
+ btn.addEventListener('click',async()=>{
+  const out=$('backtest-result'),start=Date.now()-30*86400000,lines=[];
+  const total={n:0,win:0,loss:0,even:0,net:0};let failed=0;
+  btn.disabled=true;out.style.whiteSpace='pre-line';
+  try{
+   for(const [i,symbol] of cryptoPairs.entries()){
+    out.textContent='Testing '+symbol+' ('+(i+1)+'/12)…\\n'+lines.join('\\n');
+    try{const result=await testPair(symbol,start);for(const key in total)total[key]+=result[key];lines.push(symbol+': '+result.n+' trades · TP2 '+result.win+' · SL '+result.loss+' · BE '+result.even+' · '+result.net.toFixed(2)+'R');}
+    catch(e){failed++;lines.push(symbol+': error '+e.message);}
+   }
+   out.textContent='30 DAYS TOTAL: '+total.n+' trades · TP2 '+total.win+' · SL '+total.loss+' · BE '+total.even+' · Net '+total.net.toFixed(2)+'R'+(failed?' · '+failed+' pairs failed':'')+'\\n'+lines.join('\\n');
+  }finally{btn.disabled=false;}
+ });
+})();

@@ -39,16 +39,33 @@ function candle(c){
  return [0,'No confirmed candle / chart breakout'];
 }
 function aTRValue(c){const a=atr(c,21);return a[a.length-1]||0}
+function priceStructure(c){
+ const n=c.length,window=c.slice(-20),cl=window.map(x=>x.c),atrNow=aTRValue(c);
+ if(window.length<20||!atrNow)return {sideways:true,trend:0,efficiency:0,roomUp:0,roomDown:0};
+ let travel=0;for(let i=1;i<cl.length;i++)travel+=Math.abs(cl[i]-cl[i-1]);
+ const efficiency=travel?Math.abs(cl[cl.length-1]-cl[0])/travel:0;
+ const meanX=9.5,meanY=cl.reduce((a,b)=>a+b,0)/cl.length;
+ let num=0,den=0;for(let i=0;i<cl.length;i++){num+=(i-meanX)*(cl[i]-meanY);den+=(i-meanX)*(i-meanX)}
+ const slope=den?num/den:0,trend=slope*19>atrNow*.25?1:slope*19< -atrNow*.25?-1:0;
+ const levels=c.slice(Math.max(2,n-82),n-2),highs=[],lows=[];
+ for(let i=1;i<levels.length-1;i++){
+  if(levels[i].h>=levels[i-1].h&&levels[i].h>levels[i+1].h)highs.push(levels[i].h);
+  if(levels[i].l<=levels[i-1].l&&levels[i].l<levels[i+1].l)lows.push(levels[i].l);
+ }
+ const entry=c[n-1].c,above=highs.filter(v=>v>entry).sort((a,b)=>a-b),below=lows.filter(v=>v<entry).sort((a,b)=>b-a);
+ return {sideways:efficiency<.18,trend,efficiency,roomUp:above.length?above[0]-entry:Infinity,roomDown:below.length?entry-below[0]:Infinity};
+}
 function calculate(c){
  const cl=c.map(x=>x.c),e12=ema(cl,12),e26=ema(cl,26),m=cl.map((_,i)=>e12[i]!==undefined&&e26[i]!==undefined?e12[i]-e26[i]:null),valid=m.filter(x=>x!==null),sigValid=ema(valid,9),sig=Array(m.length).fill(null);let j=0;for(let i=0;i<m.length;i++)if(m[i]!==null)sig[i]=sigValid[j++];
  const i=c.length-1,p=candle(c),st=supertrend(c)[i],today=new Date();today.setUTCHours(0,0,0,0);const day=c.filter(x=>x.t>=today.getTime());let pv=0,vol=0;day.forEach(x=>{pv+=(x.h+x.l+x.c)/3*x.v;vol+=x.v});
  const vw=vol?pv/vol:null,vd=vw===null?0:c[i].c>vw?1:c[i].c<vw?-1:0,md=m[i]===null||sig[i]===null?0:m[i]>sig[i]?1:m[i]<sig[i]?-1:0;
- const swing=c.slice(-7),swingLow=Math.min(...swing.map(x=>x.l)),swingHigh=Math.max(...swing.map(x=>x.h)),entry=cl[i],stop=p[0]===1?swingLow:p[0]===-1?swingHigh:null,risk=stop===null?0:Math.abs(entry-stop);
- return {p,st,vw,vd,md,m:m[i],sig:sig[i],last:entry,stop,risk,t1:entry+(p[0]===1?1:-1)*risk,t2:entry+(p[0]===1?2:-2)*risk,atr:aTRValue(c)};
+ const swing=c.slice(-7),swingLow=Math.min(...swing.map(x=>x.l)),swingHigh=Math.max(...swing.map(x=>x.h)),entry=cl[i],stop=p[0]===1?swingLow:p[0]===-1?swingHigh:null,risk=stop===null?0:Math.abs(entry-stop),structure=priceStructure(c);
+ const room=p[0]===1?structure.roomUp:p[0]===-1?structure.roomDown:0,rrClear=room>=2*risk;
+ return {p,st,vw,vd,md,m:m[i],sig:sig[i],last:entry,stop,risk,t1:entry+(p[0]===1?1:-1)*risk,t2:entry+(p[0]===1?2:-2)*risk,atr:aTRValue(c),structure,rrClear};
 }
 function put(id,value,note,dir){$(id).textContent=value;$(id+'-note').textContent=note;$(id).className=dir>0?'bull':dir<0?'bear':'neutral'}
 function resetAnalysis(message){$('selected').textContent=message;$('entry').textContent='—';$('target-one').textContent='—';$('target-two').textContent='—';$('stoploss').textContent='—';$('strength-value').textContent='0 / 4';$('strength-bar').style.width='0%';$('agreement').textContent='Waiting';$('agreement-note').textContent='Select a pair to calculate the four indicators.';$('agreement-bar').style.width='0%';$('signal').textContent='NO TRADE';$('signal').className='signal no-trade';['candle','st','vwap','macd'].forEach(id=>put(id,'—','Waiting for supported data',0));$('refresh').disabled=true;$('updated').textContent='No analysis available'}
-async function analyzePair(symbol){chosen=symbol;updateOverview();$('asset-title').textContent=symbol;$('selected').textContent=symbol+' · Loading closed 5-minute candles…';$('signal').textContent='NO TRADE';$('signal').className='signal';$('refresh').disabled=true;try{const r=await fetch(API+'/klines?symbol='+encodeURIComponent(symbol)+'&interval=5m&limit=500');if(!r.ok)throw Error('Candle API HTTP '+r.status);const raw=await r.json();if(!Array.isArray(raw)||raw.length<100)throw Error('Not enough candle history');const c=raw.slice(0,-1).map(k=>({t:k[0],o:+k[1],h:+k[2],l:+k[3],c:+k[4],v:+k[5]})),x=calculate(c);put('candle',x.p[1],x.p[0]?'Closed-candle confirmation passed':'Waiting for pattern / breakout confirmation',x.p[0]);put('st',x.st>0?'BULLISH':x.st<0?'BEARISH':'WAITING','ATR 21 · Factor 1',x.st);put('vwap',x.vd>0?'ABOVE':x.vd<0?'BELOW':'NEUTRAL',x.vw===null?'VWAP unavailable':'VWAP '+price(x.vw),x.vd);put('macd',x.md>0?'BULLISH':x.md<0?'BEARISH':'NEUTRAL',x.m===null?'MACD warming up':'MACD '+x.m.toFixed(6)+' · Signal '+x.sig.toFixed(6),x.md);const checks=[x.p[0],x.st,x.vd,x.md],bullCount=checks.filter(v=>v>0).length,bearCount=checks.filter(v<0).length,agree=Math.max(bullCount,bearCount),ready=x.p[0]!==0&&x.st!==0&&x.vd!==0&&x.md!==0&&x.risk>0,buy=ready&&x.p[0]===1&&x.st===1&&x.vd===1&&x.md===1,sell=ready&&x.p[0]===-1&&x.st===-1&&x.vd===-1&&x.md===-1,signalText=buy?'BUY':sell?'SELL':'NO TRADE';$('signal').textContent=signalText;$('signal').className='signal '+(buy?'buy':sell?'sell':'no-trade');$('selected').textContent=signalText+' · '+(buy||sell?'All four checks agree.':'Four checks do not all agree.')+' · Last closed candle '+price(x.last);$('entry').textContent=buy||sell?price(x.last):'—';$('target-one').textContent=buy||sell?price(x.t1):'—';$('target-two').textContent=buy||sell?price(x.t2):'—';$('stoploss').textContent=buy||sell?price(x.stop):'—';$('strength-value').textContent=agree+' / 4';$('strength-bar').style.width=(agree/4*100)+'%';$('agreement').textContent=agree===4?(buy?'BULLISH':'BEARISH'):'MIXED';$('agreement-note').textContent=agree+' of 4 indicators point in the same direction.';$('agreement-bar').style.width=(agree/4*100)+'%';if(buy||sell)addHistory(symbol,signalText,x,c[c.length-1].t);$('updated').textContent='Updated '+new Date().toLocaleTimeString();$('refresh').disabled=false}catch(e){resetAnalysis(symbol+' · Analysis unavailable: '+e.message);$('asset-title').textContent=symbol;updateOverview()}}
+async function analyzePair(symbol){chosen=symbol;updateOverview();$('asset-title').textContent=symbol;$('selected').textContent=symbol+' · Loading closed 5-minute candles…';$('signal').textContent='NO TRADE';$('signal').className='signal';$('refresh').disabled=true;try{const r=await fetch(API+'/klines?symbol='+encodeURIComponent(symbol)+'&interval=5m&limit=500');if(!r.ok)throw Error('Candle API HTTP '+r.status);const raw=await r.json();if(!Array.isArray(raw)||raw.length<100)throw Error('Not enough candle history');const c=raw.slice(0,-1).map(k=>({t:k[0],o:+k[1],h:+k[2],l:+k[3],c:+k[4],v:+k[5]})),x=calculate(c);put('candle',x.p[1],x.p[0]?'Closed-candle confirmation passed':'Waiting for pattern / breakout confirmation',x.p[0]);put('st',x.st>0?'BULLISH':x.st<0?'BEARISH':'WAITING','ATR 21 · Factor 1',x.st);put('vwap',x.vd>0?'ABOVE':x.vd<0?'BELOW':'NEUTRAL',x.vw===null?'VWAP unavailable':'VWAP '+price(x.vw),x.vd);put('macd',x.md>0?'BULLISH':x.md<0?'BEARISH':'NEUTRAL',x.m===null?'MACD warming up':'MACD '+x.m.toFixed(6)+' · Signal '+x.sig.toFixed(6),x.md);const checks=[x.p[0],x.st,x.vd,x.md],bullCount=checks.filter(v=>v>0).length,bearCount=checks.filter(v<0).length,agree=Math.max(bullCount,bearCount),ready=x.p[0]!==0&&x.st!==0&&x.vd!==0&&x.md!==0&&x.risk>0&&!x.structure.sideways&&x.structure.trend===x.p[0]&&x.rrClear,buy=ready&&x.p[0]===1&&x.st===1&&x.vd===1&&x.md===1,sell=ready&&x.p[0]===-1&&x.st===-1&&x.vd===-1&&x.md===-1,signalText=buy?'BUY':sell?'SELL':'NO TRADE';$('signal').textContent=signalText;$('signal').className='signal '+(buy?'buy':sell?'sell':'no-trade');$('selected').textContent=signalText+' · '+(buy||sell?'All four checks agree.':'Four checks do not all agree.')+' · Last closed candle '+price(x.last);$('entry').textContent=buy||sell?price(x.last):'—';$('target-one').textContent=buy||sell?price(x.t1):'—';$('target-two').textContent=buy||sell?price(x.t2):'—';$('stoploss').textContent=buy||sell?price(x.stop):'—';$('strength-value').textContent=agree+' / 4';$('strength-bar').style.width=(agree/4*100)+'%';$('agreement').textContent=agree===4?(buy?'BULLISH':'BEARISH'):'MIXED';$('agreement-note').textContent=agree+' of 4 indicators point in the same direction.';$('agreement-bar').style.width=(agree/4*100)+'%';if(buy||sell)addHistory(symbol,signalText,x,c[c.length-1].t);$('updated').textContent='Updated '+new Date().toLocaleTimeString();$('refresh').disabled=false}catch(e){resetAnalysis(symbol+' · Analysis unavailable: '+e.message);$('asset-title').textContent=symbol;updateOverview()}}
 
 let scanToken=0,scanBusy=false,scanTimer=null;
 async function scanAllCrypto(){
@@ -68,7 +85,8 @@ async function scanAllCrypto(){
     const c=raw.slice(0,-1).map(k=>({t:k[0],o:+k[1],h:+k[2],l:+k[3],c:+k[4],v:+k[5]}));
     if(c.length<50)throw Error('Insufficient closed candles');
     const x=calculate(c),checks=[x.p[0],x.st,x.vd,x.md];
-    const buy=checks.every(v=>v===1),sell=checks.every(v=>v===-1);
+    const filtersPass=!x.structure.sideways&&x.structure.trend===x.p[0]&&x.rrClear;
+    const buy=filtersPass&&checks.every(v=>v===1),sell=filtersPass&&checks.every(v=>v===-1);
     if(buy||sell){const before=signalHistory.length;addHistory(symbol,buy?'BUY':'SELL',x,c[c.length-1].t);if(signalHistory.length>before)signals++}
    }catch(e){failed++}
    checked++;

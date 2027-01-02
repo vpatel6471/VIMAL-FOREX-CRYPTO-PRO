@@ -14,36 +14,6 @@ function updateOpenSignals(){let changed=false;for(const x of signalHistory){if(
 function ema(a,n){const k=2/(n+1),o=Array(a.length);let seed=a.slice(0,n).reduce((s,v)=>s+v,0)/n;o[n-1]=seed;for(let i=n;i<a.length;i++)o[i]=a[i]*k+o[i-1]*(1-k);return o}
 function atr(c,n){const tr=c.map((x,i)=>i?Math.max(x.h-x.l,Math.abs(x.h-c[i-1].c),Math.abs(x.l-c[i-1].c)):x.h-x.l),o=Array(c.length).fill(null);o[n-1]=tr.slice(0,n).reduce((a,b)=>a+b,0)/n;for(let i=n;i<c.length;i++)o[i]=(o[i-1]*(n-1)+tr[i])/n;return o}
 function supertrend(c){const a=atr(c,21),upper=[],lower=[],dir=[];for(let i=0;i<c.length;i++){if(a[i]===null){dir[i]=0;continue}const mid=(c[i].h+c[i].l)/2,bu=mid+a[i],bl=mid-a[i];upper[i]=i===20||upper[i-1]===undefined||bu<upper[i-1]||c[i-1].c>upper[i-1]?bu:upper[i-1];lower[i]=i===20||lower[i-1]===undefined||bl>lower[i-1]||c[i-1].c<lower[i-1]?bl:lower[i-1];if(i===20)dir[i]=c[i].c>=mid?1:-1;else dir[i]=dir[i-1]===1?(c[i].c<lower[i]?-1:1):(c[i].c>upper[i]?1:-1)}return dir}
-function detectChartPattern(c){
- const n=c.length,a=aTRValue(c),w=c.slice(Math.max(0,n-90),n-1),last=c[n-1];
- if(w.length<35||!a)return [0,'No chart pattern'];
- const hi=[],lo=[];
- for(let i=2;i<w.length-2;i++){
-  if(w[i].h>=w[i-1].h&&w[i].h>w[i+1].h&&w[i].h>=w[i-2].h&&w[i].h>w[i+2].h)hi.push({i:i,h:w[i].h});
-  if(w[i].l<=w[i-1].l&&w[i].l<w[i+1].l&&w[i].l<=w[i-2].l&&w[i].l<w[i+2].l)lo.push({i:i,l:w[i].l});
- }
- const near=(x,y)=>Math.abs(x-y)<=a*.45;
- if(hi.length>=2){const h1=hi[hi.length-2],h2=hi[hi.length-1],between=w.slice(h1.i,h2.i+1),neck=Math.min(...between.map(k=>k.l));if(h2.i-h1.i>=5&&near(h1.h,h2.h)&&last.c<neck)return [-1,'Double Top · neckline breakdown'];}
- if(lo.length>=2){const l1=lo[lo.length-2],l2=lo[lo.length-1],between=w.slice(l1.i,l2.i+1),neck=Math.max(...between.map(k=>k.h));if(l2.i-l1.i>=5&&near(l1.l,l2.l)&&last.c>neck)return [1,'Double Bottom · neckline breakout'];}
- if(hi.length>=3&&lo.length>=3){
-  const H=hi.slice(-3),L=lo.slice(-3),desc=H[2].h<H[1].h&&H[1].h<H[0].h,asc=L[2].l>L[1].l&&L[1].l>L[0].l;
-  if(desc&&asc){const cap=(H[2].h+H[1].h)/2,floor=(L[2].l+L[1].l)/2;if(last.c>cap)return [1,'Symmetrical Triangle · upside breakout'];if(last.c<floor)return [-1,'Symmetrical Triangle · downside breakout'];}
-  if(desc&&near(L[2].l,L[1].l)&&last.c<Math.max(L[2].l,L[1].l))return [-1,'Descending Triangle · support breakdown'];
-  if(asc&&near(H[2].h,H[1].h)&&last.c>Math.min(H[2].h,H[1].h))return [1,'Ascending Triangle · resistance breakout'];
-  const contracting=H[2].h<H[1].h&&L[2].l>L[1].l;
-  if(contracting&&last.c>H[2].h)return [1,'Falling Wedge / converging range · breakout'];
-  if(contracting&&last.c<L[2].l)return [-1,'Rising Wedge / converging range · breakdown'];
- }
- const tail=w.slice(-55),left=tail.slice(0,18),mid=tail.slice(18,39),right=tail.slice(39);
- if(left.length&&mid.length&&right.length){
-  const leftHigh=Math.max(...left.map(k=>k.h)),rightHigh=Math.max(...right.map(k=>k.h)),cupLow=Math.min(...mid.map(k=>k.l)),handleLow=Math.min(...right.map(k=>k.l));
-  const baseNear=near(leftHigh,rightHigh),cupDepth=leftHigh-cupLow;
-  if(baseNear&&cupDepth>a*2&&handleLow>cupLow+cupDepth*.35&&last.c>Math.max(leftHigh,rightHigh))return [1,'Cup & Handle · resistance breakout'];
-  const leftLow=Math.min(...left.map(k=>k.l)),rightLow=Math.min(...right.map(k=>k.l)),cupHigh=Math.max(...mid.map(k=>k.h)),handleHigh=Math.max(...right.map(k=>k.h)),depth=cupHigh-leftLow;
-  if(near(leftLow,rightLow)&&depth>a*2&&handleHigh<cupHigh-depth*.35&&last.c<Math.min(leftLow,rightLow))return [-1,'Inverted Cup & Handle · support breakdown'];
- }
- return [0,'No confirmed chart pattern'];
-}
 function candle(c){
  if(c.length<25)return [0,'Not enough price history'];
  const n=c.length,last=c[n-1],p=c[n-2],a=c[n-3],bdy=Math.abs(p.c-p.o),rng=p.h-p.l,up=p.h-Math.max(p.o,p.c),dn=Math.min(p.o,p.c)-p.l;
@@ -67,7 +37,6 @@ function candle(c){
  if(last.c>res)return [1,'20-bar resistance breakout'];
  if(last.c<sup)return [-1,'20-bar support breakdown'];
  if(rng&&bdy/rng<.1)return [0,'Doji · wait for confirmation'];
- const chart=detectChartPattern(c);if(chart[0])return chart;
  return [0,'No confirmed candle / chart breakout'];
 }
 function aTRValue(c){const a=atr(c,21);return a[a.length-1]||0}

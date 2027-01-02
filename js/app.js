@@ -87,7 +87,7 @@ function priceStructure(c){
  const entry=c[n-1].c,above=highs.filter(levelValue=>levelValue>entry).sort((a,b)=>a-b),below=lows.filter(levelValue=>levelValue<entry).sort((a,b)=>b-a);
  return {sideways:efficiency<.18,trend,efficiency,roomUp:above.length?above[0]-entry:Infinity,roomDown:below.length?entry-below[0]:Infinity};
 }
-function calculate(c){
+function calculate(c,patternOverride=null){
  if(!Array.isArray(c)||c.length<30)throw Error('Not enough valid candles for indicator calculation');
  const closes=c.map(bar=>Number(bar.c));
  if(closes.some(value=>!Number.isFinite(value)))throw Error('Invalid candle close price');
@@ -95,7 +95,7 @@ function calculate(c){
  const macdLine=closes.map((_,index)=>fastEma[index]!==undefined&&slowEma[index]!==undefined?fastEma[index]-slowEma[index]:null);
  const validMacd=macdLine.filter(value=>value!==null),signalValues=ema(validMacd,9),signalLine=Array(macdLine.length).fill(null);
  let signalIndex=0;for(let index=0;index<macdLine.length;index++){if(macdLine[index]!==null)signalLine[index]=signalValues[signalIndex++];}
- const lastIndex=c.length-1,pattern=candle(c),trend=supertrend(c)[lastIndex];
+ const lastIndex=c.length-1,pattern=patternOverride||candle(c),trend=supertrend(c)[lastIndex];
  const macdDirection=macdLine[lastIndex]===null||signalLine[lastIndex]===null?0:macdLine[lastIndex]>signalLine[lastIndex]?1:macdLine[lastIndex]<signalLine[lastIndex]?-1:0;
  const swingBars=c.slice(-7),swingLow=Math.min(...swingBars.map(bar=>Number(bar.l))),swingHigh=Math.max(...swingBars.map(bar=>Number(bar.h)));
  const entryPrice=closes[lastIndex],atrNow=aTRValue(c),stopPrice=pattern[0]===1?Math.min(swingLow,entryPrice-atrNow*1.5):pattern[0]===-1?Math.max(swingHigh,entryPrice+atrNow*1.5):null;
@@ -143,9 +143,9 @@ async function fetchSignalBars(symbol,interval,limit=300){
 }
 async function evaluateSignal(symbol,c){
  const [m15,h1]=await Promise.all([fetchSignalBars(symbol,'15m',300),fetchSignalBars(symbol,'1h',300)]);
- const x=calculate(c);
- let pattern=x.p;
+ let pattern=candle(c);
  if(!pattern[0]){const retest=breakoutRetest(c);if(retest[0])pattern=retest;}
+ const x=calculate(c,pattern);
  const trend15=emaTrend(m15),trend1h=emaTrend(h1),trend5=emaTrend(c);
  const volumeOk=!cryptoPairs.includes(symbol)||volumeConfirmed(c);
  const checks=[pattern[0],x.st,x.md];

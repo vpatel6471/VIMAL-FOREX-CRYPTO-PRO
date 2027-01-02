@@ -246,8 +246,8 @@ async function startCryptoIndependently(){
   if(scanTimer)clearInterval(scanTimer);scanTimer=setInterval(()=>scanAllCrypto(),300000);
   if(sock){try{sock.close()}catch{}}
   sock=new WebSocket(WS);
-  sock.onopen=()=>{if(market==='crypto')status('CRYPTO DATA: LIVE',true)};
-  sock.onmessage=e=>{let a;try{a=JSON.parse(e.data)}catch{return}if(!Array.isArray(a))return;a.forEach(x=>{if(symbols.has(x.s)){const o=+x.o,c=+x.c;tickers.set(x.s,{s:x.s,c:x.c,q:+x.q,change:c-o,pct:o?(c-o)/o*100:0})}});updateOpenSignals();if(market==='crypto')render()};
+  sock.onopen=()=>{if(market==='crypto'){status('CRYPTO DATA: LIVE',true);$('chart-status').textContent='Connecting live trade ticks…';if(!chosen&&symbols.has('BTCUSDT'))selectPair('BTCUSDT')}};
+  sock.onmessage=e=>{let a;try{a=JSON.parse(e.data)}catch{return}if(!Array.isArray(a))return;a.forEach(x=>{if(symbols.has(x.s)){const o=+x.o,c=+x.c;tickers.set(x.s,{s:x.s,c:x.c,q:+x.q,change:c-o,pct:o?(c-o)/o*100:0})}});updateOpenSignals();if(market==='crypto'){render();if(chosen&&tickers.has(chosen))$('chart-price').textContent=price(tickers.get(chosen).c)}};
   sock.onerror=()=>{if(market==='crypto')status('CRYPTO DATA ERROR')};
   sock.onclose=()=>{if(market==='crypto')status('CRYPTO RECONNECTING');if(cryptoRetryTimer)clearTimeout(cryptoRetryTimer);cryptoRetryTimer=setTimeout(startCryptoIndependently,5000)};
  }catch(e){if(market==='crypto')status('CRYPTO DATA ERROR: '+e.message);if(cryptoRetryTimer)clearTimeout(cryptoRetryTimer);cryptoRetryTimer=setTimeout(startCryptoIndependently,15000)}

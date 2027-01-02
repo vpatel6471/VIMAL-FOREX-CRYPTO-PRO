@@ -127,7 +127,8 @@ function volumeConfirmed(c){
  return avg>0&&Number(c[c.length-1].v||0)>=avg*1.1;
 }
 async function fetchSignalBars(symbol,interval,limit=300){
- if(market==='crypto'){
+ const isCrypto=cryptoPairs.includes(symbol);
+ if(isCrypto){
   const r=await fetchTimeout(API+'/klines?symbol='+encodeURIComponent(symbol)+'&interval='+interval+'&limit='+limit);
   if(!r.ok)throw Error('Binance '+interval+' HTTP '+r.status);
   const raw=await r.json();if(!Array.isArray(raw)||raw.length<205)throw Error('Insufficient '+interval+' candle history');
@@ -146,7 +147,7 @@ async function evaluateSignal(symbol,c){
  let pattern=x.p;
  if(!pattern[0]){const retest=breakoutRetest(c);if(retest[0])pattern=retest;}
  const trend15=emaTrend(m15),trend1h=emaTrend(h1),trend5=emaTrend(c);
- const volumeOk=market!=='crypto'||volumeConfirmed(c);
+ const volumeOk=!cryptoPairs.includes(symbol)||volumeConfirmed(c);
  const checks=[pattern[0],x.st,x.md];
  const sameDirection=pattern[0]!==0&&x.st===pattern[0]&&x.md===pattern[0];
  const htfOk=trend15!==0&&trend15===trend1h&&trend15===pattern[0]&&trend5===pattern[0];
@@ -265,9 +266,8 @@ async function scanAllCrypto(){
     if(!Array.isArray(raw)||raw.length<120)throw Error('Insufficient candles');
     const c=raw.slice(0,-1).map(k=>({t:k[0],o:+k[1],h:+k[2],l:+k[3],c:+k[4],v:+k[5]}));
     if(c.length<100)throw Error('Insufficient closed candles');
-    const x=calculate(c),checks=[x.p[0],x.st,x.md];
-    const filtersPass=!x.structure.sideways&&x.structure.trend===x.p[0]&&x.rrClear;
-    const buy=filtersPass&&checks.every(v=>v===1),sell=filtersPass&&checks.every(v=>v===-1);
+    const x=await evaluateSignal(symbol,c);
+    const buy=x.filtersPass&&x.p[0]===1,sell=x.filtersPass&&x.p[0]===-1;
     if(buy||sell){const before=signalHistory.length;addHistory(symbol,buy?'BUY':'SELL',x,c[c.length-1].t);if(signalHistory.length>before)signals++}
    }catch(e){failed++}
    checked++;
@@ -295,8 +295,8 @@ async function scanAllForex(){
   const c=d.bars.filter(k=>!k.isOpen).map(k=>({t:Date.parse(k.openTime),o:+k.open,h:+k.high,l:+k.low,c:+k.close,v:+(k.tickVolume||0)})).sort((a,b)=>a.t-b.t);
   if(c.length<100)throw Error('Insufficient closed bars');const last=c[c.length-1],prev=c[Math.max(0,c.length-2)],pct=prev.c?(last.c-prev.c)/prev.c*100:0;
   tickers.set(symbol,{s:symbol,c:last.c,q:0,change:last.c-prev.c,pct});
-  const x=calculate(c),checks=[x.p[0],x.st,x.md],pass=!x.structure.sideways&&x.structure.trend===x.p[0]&&x.rrClear;
-  const buy=pass&&checks.every(v=>v===1),sell=pass&&checks.every(v=>v===-1);
+  const x=await evaluateSignal(symbol,c);
+  const buy=x.filtersPass&&x.p[0]===1,sell=x.filtersPass&&x.p[0]===-1;
   if(buy||sell){const before=signalHistory.length;addHistory(symbol,buy?'BUY':'SELL',x,last.t);if(signalHistory.length>before)signals++}
  }catch(e){failed++}checked++;if(market==='forex')$('market-hint').textContent='Forex scan '+checked+'/12 · New BUY/SELL: '+signals+(failed?' · Data errors: '+failed:'');}}
  try{await Promise.all(Array.from({length:4},()=>worker()));}finally{forexScanBusy=false;}

@@ -224,7 +224,7 @@ function updatePriceChart(c,symbol,formingBar=null){
 window.addEventListener('resize',()=>{if(priceChart){const host=$('price-chart');priceChart.applyOptions({width:host.clientWidth,height:host.clientHeight||380});}});
 
 function put(id,value,note,dir){$(id).textContent=value;$(id+'-note').textContent=note;$(id).className=dir>0?'bull':dir<0?'bear':'neutral'}
-function resetAnalysis(message){$('selected').textContent=message;$('entry').textContent='—';$('target-one').textContent='—';$('target-two').textContent='—';$('stoploss').textContent='—';$('strength-value').textContent='0 / 3';$('strength-bar').style.width='0%';$('agreement').textContent='Waiting';$('agreement-note').textContent='Select a pair to calculate the three indicators.';$('agreement-bar').style.width='0%';$('signal').textContent='NO TRADE';$('signal').className='signal no-trade';['candle','st','macd'].forEach(id=>put(id,'—','Waiting for supported data',0));$('refresh').disabled=true;$('updated').textContent='No analysis available'}
+function resetAnalysis(message){$('selected').textContent=message;$('entry').textContent='—';$('target-one').textContent='—';$('target-two').textContent='—';$('stoploss').textContent='—';$('strength-value').textContent='0 / 3';$('strength-bar').style.width='0%';$('agreement').textContent='Waiting';$('agreement-note').textContent='Select a pair to calculate the three indicators.';$('agreement-bar').style.width='0%';$('signal').textContent='NO TRADE';$('signal').className='signal no-trade';['candle','st','macd','ema5','ema15','ema1h','volume-check'].forEach(id=>{if($(id))put(id,'—','Waiting for supported data',0)});$('refresh').disabled=true;$('updated').textContent='No analysis available'}
 async function analyzePair(symbol){
  chosen=symbol;updateOverview();$('asset-title').textContent=symbol;$('selected').textContent=symbol+' · Loading 5m + 15m + 1h confirmation…';$('signal').textContent='NO TRADE';$('signal').className='signal';$('refresh').disabled=true;
  try{
@@ -235,12 +235,16 @@ async function analyzePair(symbol){
   put('candle',x.p[1],x.p[0]?'Pattern / breakout confirmation':'Waiting for candle or retest',x.p[0]);
   put('st',x.st>0?'BULLISH':x.st<0?'BEARISH':'WAITING','Supertrend 21,1',x.st);
   put('macd',x.md>0?'BULLISH':x.md<0?'BEARISH':'NEUTRAL',x.m===null?'MACD warming up':'MACD 12,26,9',x.md);
-  const agree=x.checks.filter(v=>v!==0).length,buy=x.filtersPass&&x.p[0]===1,sell=x.filtersPass&&x.p[0]===-1,signalText=buy?'BUY':sell?'SELL':'NO TRADE';
+  put('ema5',x.trend5>0?'BULLISH':x.trend5<0?'BEARISH':'MIXED','EMA 50 / 200 · 5m',x.trend5);
+  put('ema15',x.trend15>0?'BULLISH':x.trend15<0?'BEARISH':'MIXED','EMA 50 / 200 · 15m',x.trend15);
+  put('ema1h',x.trend1h>0?'BULLISH':x.trend1h<0?'BEARISH':'MIXED','EMA 50 / 200 · 1h',x.trend1h);
+  put('volume-check',cryptoPairs.includes(symbol)?(x.volumeOk?'CONFIRMED':'LOW'):'N/A · FX',cryptoPairs.includes(symbol)?'Last closed volume vs 20-bar average':'Tick volume not used as spread data is unavailable',x.volumeOk?1:0);
+  const score=[x.p[0]!==0,x.st!==0,x.md!==0,x.trend5===x.p[0]&&x.p[0]!==0,x.trend15===x.p[0]&&x.p[0]!==0,x.trend1h===x.p[0]&&x.p[0]!==0,x.volumeOk].filter(Boolean).length,agree=score,buy=x.filtersPass&&x.p[0]===1,sell=x.filtersPass&&x.p[0]===-1,signalText=buy?'BUY':sell?'SELL':'NO TRADE';
   $('signal').textContent=signalText;$('signal').className='signal '+(buy?'buy':sell?'sell':'no-trade');
   const reason= !x.htfOk?'15m / 1h EMA trend not aligned':!x.volumeOk?'Crypto volume confirmation failed':x.structure.sideways?'Sideways market':!x.rrClear?'Insufficient 1:2 room':!x.p[0]?'No confirmed pattern / retest':!x.st||!x.md?'Indicator confirmation incomplete':'Trend / momentum mismatch';
   $('selected').textContent=signalText+' · '+(buy||sell?'All filters confirmed.':reason)+' · 5m entry';
   $('entry').textContent=buy||sell?price(x.last):'—';$('target-one').textContent=buy||sell?price(x.t1):'—';$('target-two').textContent=buy||sell?price(x.t2):'—';$('stoploss').textContent=buy||sell?price(x.stop):'—';
-  $('strength-value').textContent=(buy||sell?'7':' '+agree)+' / 7';$('strength-bar').style.width=((buy||sell?7:agree)/7*100)+'%';
+  $('strength-value').textContent=agree+' / 7';$('strength-bar').style.width=(agree/7*100)+'%';
   $('agreement').textContent=buy?'BULLISH':sell?'BEARISH':'MIXED';
   $('agreement-note').textContent='EMA 5m/15m/1h · Supertrend · MACD · '+(x.volumeOk?'Volume OK':'Volume low');
   $('agreement-bar').style.width=((buy||sell?7:agree)/7*100)+'%';

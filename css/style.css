@@ -12,3 +12,6 @@
   .pair-values{grid-column:3;grid-row:1;min-width:0;max-width:68px;align-items:flex-end;white-space:nowrap;font-size:8px;line-height:1.25}
   .pair-values span{white-space:nowrap}
 }
+
+/* Chart timeframe controls */
+.tf-group{display:flex;align-items:center;gap:5px}.tf-btn{border:1px solid #35516f;cursor:pointer}.tf-btn.active{background:#2677bd;border-color:#56a8ed;box-shadow:0 0 0 1px #56a8ed inset}@media(max-width:420px){.tf-group{gap:3px}.tf-btn{padding:5px 7px;font-size:10px}}

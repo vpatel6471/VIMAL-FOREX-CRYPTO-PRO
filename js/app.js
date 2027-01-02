@@ -220,7 +220,7 @@ async function analyzePair(symbol){
   const isCrypto=cryptoPairs.includes(symbol),scoreParts=[x.p[0]!==0,x.st!==0,x.md!==0,x.trend5===x.p[0]&&x.p[0]!==0,x.trend15===x.p[0]&&x.p[0]!==0,x.trend1h===x.p[0]&&x.p[0]!==0];if(isCrypto)scoreParts.push(x.volumeOk);const score=scoreParts.filter(Boolean).length,scoreTotal=scoreParts.length,agree=score,buy=x.filtersPass&&x.p[0]===1,sell=x.filtersPass&&x.p[0]===-1,signalText=buy?'BUY':sell?'SELL':'NO TRADE';
   $('signal').textContent=signalText;$('signal').className='signal '+(buy?'buy':sell?'sell':'no-trade');
   const reason= !x.htfOk?'15m / 1h EMA trend not aligned':!x.volumeOk?'Crypto volume confirmation failed':x.structure.sideways?'Sideways market':!x.rrClear?'Insufficient 1:2 room':!x.p[0]?'No confirmed pattern / retest':!x.st||!x.md?'Indicator confirmation incomplete':'Trend / momentum mismatch';
-  $('selected').textContent=signalText+' · '+(buy||sell?'All filters confirmed.':reason)+' · 5m entry';
+  $('selected').textContent=signalText+' · '+(buy||sell?'All filters confirmed.':reason)+' · 5m entry';$('diagnostic').textContent=buy||sell?'All signal filters passed.':('Blocked by: '+x.reasons.join(' · '));
   $('entry').textContent=buy||sell?price(x.last):'—';$('target-one').textContent=buy||sell?price(x.t1):'—';$('target-two').textContent=buy||sell?price(x.t2):'—';$('stoploss').textContent=buy||sell?price(x.stop):'—';
   $('strength-value').textContent=agree+' / '+scoreTotal;$('strength-bar').style.width=(agree/scoreTotal*100)+'%';
   $('agreement').textContent=buy?'BULLISH':sell?'BEARISH':'MIXED';

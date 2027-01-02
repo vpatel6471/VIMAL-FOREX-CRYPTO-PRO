@@ -23,11 +23,11 @@ async function checkSignals(env) {
    const fresh = bars.filter(b=>b.t > Number(s.last_checked || s.candle_time));
    let result=s.result, sl=Number(s.sl), trailing=!!s.trailing, closedAt=s.closed_at||null, changed=false;
    for (const b of fresh) {
+    s.last_checked=b.t;
     const buy=s.signal==='BUY', stopHit=buy?b.l<=sl:b.h>=sl, target2=buy?b.h>=Number(s.t2):b.l<=Number(s.t2), target1=buy?b.h>=Number(s.t1):b.l<=Number(s.t1);
     if (stopHit) { result=trailing?(buy?(sl>Number(s.entry)?'TRAILING SL HIT':'BREAKEVEN'):(sl<Number(s.entry)?'TRAILING SL HIT':'BREAKEVEN')):'SL HIT'; closedAt=b.t; changed=true; break; }
     if (target2) { result='TP2 HIT'; closedAt=b.t; changed=true; break; }
     if (result==='ACTIVE' && target1) { result='TP1 HIT · ACTIVE'; sl=Number(s.entry); trailing=true; changed=true; }
-    s.last_checked=b.t;
    }
    if (fresh.length) {
     await env.DB.prepare("UPDATE signals SET result=?, sl=?, trailing=?, closed_at=?, last_checked=?, updated_at=? WHERE id=?")

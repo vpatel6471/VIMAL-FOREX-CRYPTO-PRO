@@ -105,7 +105,7 @@ function calculate(c){
  return {p:pattern,st:trend,md:macdDirection,m:macdLine[lastIndex],sig:signalLine[lastIndex],last:entryPrice,stop:stopPrice,risk:riskValue,t1:entryPrice+(pattern[0]===1?1:-1)*riskValue,t2:entryPrice+(pattern[0]===1?2:-2)*riskValue,atr:aTRValue(c),structure,rrClear:rewardRiskClear};
 }
 
-let priceChart=null,candleSeries=null;
+let priceChart=null,candleSeries=null,tradeSock=null,liveChartBar=null,liveChartSymbol='';
 function initPriceChart(){
  const host=$('price-chart');
  if(!host||!window.LightweightCharts)return;
@@ -113,13 +113,39 @@ function initPriceChart(){
  priceChart=LightweightCharts.createChart(host,{width:host.clientWidth,height:host.clientHeight||380,layout:{background:{color:'#0b1422'},textColor:'#9fb1c9'},grid:{vertLines:{color:'#1d2b3d'},horzLines:{color:'#1d2b3d'}},rightPriceScale:{borderColor:'#2a3b52'},timeScale:{borderColor:'#2a3b52',timeVisible:true,secondsVisible:false},crosshair:{mode:LightweightCharts.CrosshairMode.Normal}});
  candleSeries=priceChart.addCandlestickSeries({upColor:'#18c995',downColor:'#ff5d75',borderUpColor:'#18c995',borderDownColor:'#ff5d75',wickUpColor:'#18c995',wickDownColor:'#ff5d75'});
 }
-function updatePriceChart(c,symbol){
+function connectSelectedTradeStream(symbol){
+ if(tradeSock){try{tradeSock.close()}catch{}tradeSock=null;}
+ liveChartBar=null;liveChartSymbol=symbol;
+ if(market!=='crypto')return;
+ try{
+  tradeSock=new WebSocket('wss://stream.binance.com:9443/ws/'+symbol.toLowerCase()+'@aggTrade');
+  tradeSock.onmessage=event=>{
+   if(chosen!==symbol||market!=='crypto')return;
+   let trade;try{trade=JSON.parse(event.data)}catch{return;}
+   const p=Number(trade.p),time=Number(trade.T);
+   if(!Number.isFinite(p)||!Number.isFinite(time)||!candleSeries)return;
+   const bucket=Math.floor(time/300000)*300;
+   if(!liveChartBar||liveChartSymbol!==symbol||liveChartBar.time!==bucket){
+    const previous=liveChartBar;
+    const open=previous&&previous.time<bucket?previous.close:p;
+    liveChartBar={time:bucket,open,high:p,low:p,close:p};
+   }else{liveChartBar.high=Math.max(liveChartBar.high,p);liveChartBar.low=Math.min(liveChartBar.low,p);liveChartBar.close=p;}
+   candleSeries.update({...liveChartBar});
+   $('chart-price').textContent=price(p);
+   if($('chart-status'))$('chart-status').textContent='LIVE TICK · Binance aggTrade';
+  };
+  tradeSock.onerror=()=>{if($('chart-status'))$('chart-status').textContent='Live chart stream reconnecting…';};
+  tradeSock.onclose=()=>{if(chosen===symbol&&market==='crypto'&&$('chart-status'))$('chart-status').textContent='Live chart stream disconnected';};
+ }catch(error){if($('chart-status'))$('chart-status').textContent='Live chart stream unavailable';}
+}
+function updatePriceChart(c,symbol,formingBar=null){
  initPriceChart();
  const chartHost=$('price-chart');const placeholder=chartHost&&chartHost.querySelector('.chart-placeholder');if(placeholder)placeholder.remove();
  $('chart-title').textContent=symbol;
  $('chart-price').textContent=c.length?price(c[c.length-1].c):'—';if($('chart-status'))$('chart-status').textContent=c.length?'5-minute candles loaded':'Waiting for candle data';
  if(!candleSeries)return;
  const data=c.filter(bar=>Number.isFinite(Number(bar.t))&&Number.isFinite(Number(bar.o))&&Number.isFinite(Number(bar.h))&&Number.isFinite(Number(bar.l))&&Number.isFinite(Number(bar.c))).map(bar=>({time:Math.floor(Number(bar.t)/1000),open:Number(bar.o),high:Number(bar.h),low:Number(bar.l),close:Number(bar.c)}));
+ if(formingBar){const live={time:Math.floor(Number(formingBar.t)/1000),open:Number(formingBar.o),high:Number(formingBar.h),low:Number(formingBar.l),close:Number(formingBar.c)};if(Number.isFinite(live.time)&&live.time>0)data.push(live);liveChartBar={...live};liveChartSymbol=symbol;}else{liveChartBar=null;liveChartSymbol=symbol;}
  candleSeries.setData(data);
  priceChart.timeScale().fitContent();
 }
@@ -127,7 +153,7 @@ window.addEventListener('resize',()=>{if(priceChart){const host=$('price-chart')
 
 function put(id,value,note,dir){$(id).textContent=value;$(id+'-note').textContent=note;$(id).className=dir>0?'bull':dir<0?'bear':'neutral'}
 function resetAnalysis(message){$('selected').textContent=message;$('entry').textContent='—';$('target-one').textContent='—';$('target-two').textContent='—';$('stoploss').textContent='—';$('strength-value').textContent='0 / 3';$('strength-bar').style.width='0%';$('agreement').textContent='Waiting';$('agreement-note').textContent='Select a pair to calculate the three indicators.';$('agreement-bar').style.width='0%';$('signal').textContent='NO TRADE';$('signal').className='signal no-trade';['candle','st','macd'].forEach(id=>put(id,'—','Waiting for supported data',0));$('refresh').disabled=true;$('updated').textContent='No analysis available'}
-async function analyzePair(symbol){chosen=symbol;updateOverview();$('asset-title').textContent=symbol;$('selected').textContent=symbol+' · Loading closed 5-minute candles…';$('signal').textContent='NO TRADE';$('signal').className='signal';$('refresh').disabled=true;try{let c;if(market==='crypto'){const r=await fetchTimeout(API+'/klines?symbol='+encodeURIComponent(symbol)+'&interval=5m&limit=500');if(!r.ok)throw Error('Binance candle API HTTP '+r.status);const raw=await r.json();if(!Array.isArray(raw)||raw.length<100)throw Error('Not enough candle history');c=raw.slice(0,-1).map(k=>({t:k[0],o:+k[1],h:+k[2],l:+k[3],c:+k[4],v:+k[5]}));}else{const r=await fetchTimeout(FX_API+'/'+encodeURIComponent(symbol)+'/ohlc?interval=5m&limit=288');if(!r.ok)throw Error('Forex feed HTTP '+r.status);const data=await r.json();if(!Array.isArray(data.bars))throw Error('Forex candle data unavailable');c=data.bars.filter(k=>!k.isOpen).map(k=>({t:Date.parse(k.openTime),o:+k.open,h:+k.high,l:+k.low,c:+k.close,v:+(k.tickVolume||0)})).sort((a,b)=>a.t-b.t);if(c.length<100)throw Error('Not enough closed Forex 5-minute candles');}updatePriceChart(c,symbol);const x=calculate(c);put('candle',x.p[1],x.p[0]?'Closed-candle confirmation passed':'Waiting for pattern / breakout confirmation',x.p[0]);put('st',x.st>0?'BULLISH':x.st<0?'BEARISH':'WAITING','ATR 21 · Factor 1',x.st);put('macd',x.md>0?'BULLISH':x.md<0?'BEARISH':'NEUTRAL',x.m===null?'MACD warming up':'MACD '+x.m.toFixed(6)+' · Signal '+x.sig.toFixed(6),x.md);const checks=[x.p[0],x.st,x.md];let bullCount=0,bearCount=0;for(const direction of checks){if(direction>0)bullCount++;else if(direction<0)bearCount++;}const agree=Math.max(bullCount,bearCount),ready=x.p[0]!==0&&x.st!==0&&x.md!==0&&x.risk>0&&!x.structure.sideways&&x.structure.trend===x.p[0]&&x.rrClear,buy=ready&&x.p[0]===1&&x.st===1&&x.md===1,sell=ready&&x.p[0]===-1&&x.st===-1&&x.md===-1,signalText=buy?'BUY':sell?'SELL':'NO TRADE';$('signal').textContent=signalText;$('signal').className='signal '+(buy?'buy':sell?'sell':'no-trade');$('selected').textContent=signalText+' · '+(buy||sell?'All three checks agree.':'Three checks do not all agree.')+' · Last closed candle '+price(x.last);$('entry').textContent=buy||sell?price(x.last):'—';$('target-one').textContent=buy||sell?price(x.t1):'—';$('target-two').textContent=buy||sell?price(x.t2):'—';$('stoploss').textContent=buy||sell?price(x.stop):'—';$('strength-value').textContent=agree+' / 3';$('strength-bar').style.width=(agree/3*100)+'%';$('agreement').textContent=agree===3?(buy?'BULLISH':'BEARISH'):'MIXED';$('agreement-note').textContent=agree+' of 3 indicators point in the same direction.';$('agreement-bar').style.width=(agree/4*100)+'%';if(buy||sell)addHistory(symbol,signalText,x,c[c.length-1].t);$('updated').textContent='Updated '+new Date().toLocaleTimeString();$('refresh').disabled=false}catch(e){console.error('VIMAL analysis error',e);const detail=e&&e.stack?String(e.stack).split('\\n').slice(0,3).join(' | '):'No stack available';resetAnalysis(symbol+' · Analysis unavailable: '+(e&&e.message?e.message:String(e)));$('updated').textContent='Diagnostic: '+detail;$('asset-title').textContent=symbol;updateOverview()}}
+async function analyzePair(symbol){chosen=symbol;updateOverview();$('asset-title').textContent=symbol;$('selected').textContent=symbol+' · Loading closed 5-minute candles…';$('signal').textContent='NO TRADE';$('signal').className='signal';$('refresh').disabled=true;try{let c;if(market==='crypto'){const r=await fetchTimeout(API+'/klines?symbol='+encodeURIComponent(symbol)+'&interval=5m&limit=500');if(!r.ok)throw Error('Binance candle API HTTP '+r.status);const raw=await r.json();if(!Array.isArray(raw)||raw.length<100)throw Error('Not enough candle history');c=raw.slice(0,-1).map(k=>({t:k[0],o:+k[1],h:+k[2],l:+k[3],c:+k[4],v:+k[5]}));var forming=raw.length?{t:raw[raw.length-1][0],o:+raw[raw.length-1][1],h:+raw[raw.length-1][2],l:+raw[raw.length-1][3],c:+raw[raw.length-1][4],v:+raw[raw.length-1][5]}:null;}else{const r=await fetchTimeout(FX_API+'/'+encodeURIComponent(symbol)+'/ohlc?interval=5m&limit=288');if(!r.ok)throw Error('Forex feed HTTP '+r.status);const data=await r.json();if(!Array.isArray(data.bars))throw Error('Forex candle data unavailable');c=data.bars.filter(k=>!k.isOpen).map(k=>({t:Date.parse(k.openTime),o:+k.open,h:+k.high,l:+k.low,c:+k.close,v:+(k.tickVolume||0)})).sort((a,b)=>a.t-b.t);if(c.length<100)throw Error('Not enough closed Forex 5-minute candles');}updatePriceChart(c,symbol,market==='crypto'?forming:null);if(market==='crypto')connectSelectedTradeStream(symbol);const x=calculate(c);put('candle',x.p[1],x.p[0]?'Closed-candle confirmation passed':'Waiting for pattern / breakout confirmation',x.p[0]);put('st',x.st>0?'BULLISH':x.st<0?'BEARISH':'WAITING','ATR 21 · Factor 1',x.st);put('macd',x.md>0?'BULLISH':x.md<0?'BEARISH':'NEUTRAL',x.m===null?'MACD warming up':'MACD '+x.m.toFixed(6)+' · Signal '+x.sig.toFixed(6),x.md);const checks=[x.p[0],x.st,x.md];let bullCount=0,bearCount=0;for(const direction of checks){if(direction>0)bullCount++;else if(direction<0)bearCount++;}const agree=Math.max(bullCount,bearCount),ready=x.p[0]!==0&&x.st!==0&&x.md!==0&&x.risk>0&&!x.structure.sideways&&x.structure.trend===x.p[0]&&x.rrClear,buy=ready&&x.p[0]===1&&x.st===1&&x.md===1,sell=ready&&x.p[0]===-1&&x.st===-1&&x.md===-1,signalText=buy?'BUY':sell?'SELL':'NO TRADE';$('signal').textContent=signalText;$('signal').className='signal '+(buy?'buy':sell?'sell':'no-trade');$('selected').textContent=signalText+' · '+(buy||sell?'All three checks agree.':'Three checks do not all agree.')+' · Last closed candle '+price(x.last);$('entry').textContent=buy||sell?price(x.last):'—';$('target-one').textContent=buy||sell?price(x.t1):'—';$('target-two').textContent=buy||sell?price(x.t2):'—';$('stoploss').textContent=buy||sell?price(x.stop):'—';$('strength-value').textContent=agree+' / 3';$('strength-bar').style.width=(agree/3*100)+'%';$('agreement').textContent=agree===3?(buy?'BULLISH':'BEARISH'):'MIXED';$('agreement-note').textContent=agree+' of 3 indicators point in the same direction.';$('agreement-bar').style.width=(agree/4*100)+'%';if(buy||sell)addHistory(symbol,signalText,x,c[c.length-1].t);$('updated').textContent='Updated '+new Date().toLocaleTimeString();$('refresh').disabled=false}catch(e){console.error('VIMAL analysis error',e);const detail=e&&e.stack?String(e.stack).split('\\n').slice(0,3).join(' | '):'No stack available';resetAnalysis(symbol+' · Analysis unavailable: '+(e&&e.message?e.message:String(e)));$('updated').textContent='Diagnostic: '+detail;$('asset-title').textContent=symbol;updateOverview()}}
 
 let scanToken=0,scanBusy=false,scanTimer=null;
 async function scanAllCrypto(){

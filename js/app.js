@@ -98,11 +98,60 @@ function calculate(c){
  const lastIndex=c.length-1,pattern=candle(c),trend=supertrend(c)[lastIndex];
  const macdDirection=macdLine[lastIndex]===null||signalLine[lastIndex]===null?0:macdLine[lastIndex]>signalLine[lastIndex]?1:macdLine[lastIndex]<signalLine[lastIndex]?-1:0;
  const swingBars=c.slice(-7),swingLow=Math.min(...swingBars.map(bar=>Number(bar.l))),swingHigh=Math.max(...swingBars.map(bar=>Number(bar.h)));
- const entryPrice=closes[lastIndex],stopPrice=pattern[0]===1?swingLow:pattern[0]===-1?swingHigh:null;
+ const entryPrice=closes[lastIndex],atrNow=aTRValue(c),stopPrice=pattern[0]===1?Math.min(swingLow,entryPrice-atrNow*1.5):pattern[0]===-1?Math.max(swingHigh,entryPrice+atrNow*1.5):null;
  const riskValue=stopPrice===null?0:Math.abs(entryPrice-stopPrice),structure=priceStructure(c);
  const availableRoom=pattern[0]===1?structure.roomUp:pattern[0]===-1?structure.roomDown:0;
  const rewardRiskClear=Number.isFinite(availableRoom)&&riskValue>0&&availableRoom>=2*riskValue;
  return {p:pattern,st:trend,md:macdDirection,m:macdLine[lastIndex],sig:signalLine[lastIndex],last:entryPrice,stop:stopPrice,risk:riskValue,t1:entryPrice+(pattern[0]===1?1:-1)*riskValue,t2:entryPrice+(pattern[0]===1?2:-2)*riskValue,atr:aTRValue(c),structure,rrClear:rewardRiskClear};
+}
+
+
+function emaTrend(c){
+ if(!Array.isArray(c)||c.length<205)return 0;
+ const closes=c.map(x=>Number(x.c)),e50=ema(closes,50),e200=ema(closes,200),i=closes.length-1,p=closes[i];
+ return p>e50[i]&&e50[i]>e200[i]?1:p<e50[i]&&e50[i]<e200[i]?-1:0;
+}
+function breakoutRetest(c){
+ if(c.length<35)return [0,'No breakout retest'];
+ const last=c[c.length-1],a=aTRValue(c),base=c.slice(-26,-6);
+ if(!a||base.length<20)return [0,'No breakout retest'];
+ const resistance=Math.max(...base.map(x=>x.h)),support=Math.min(...base.map(x=>x.l)),recent=c.slice(-6,-1);
+ const up=recent.some(x=>x.c>resistance),down=recent.some(x=>x.c<support);
+ if(up&&last.l<=resistance+a*.25&&last.c>resistance)return [1,'Resistance breakout + retest'];
+ if(down&&last.h>=support-a*.25&&last.c<support)return [-1,'Support breakdown + retest'];
+ return [0,'No breakout retest'];
+}
+function volumeConfirmed(c){
+ if(c.length<22)return false;
+ const avg=c.slice(-21,-1).reduce((sum,x)=>sum+Number(x.v||0),0)/20;
+ return avg>0&&Number(c[c.length-1].v||0)>=avg*1.1;
+}
+async function fetchSignalBars(symbol,interval,limit=300){
+ if(market==='crypto'){
+  const r=await fetchTimeout(API+'/klines?symbol='+encodeURIComponent(symbol)+'&interval='+interval+'&limit='+limit);
+  if(!r.ok)throw Error('Binance '+interval+' HTTP '+r.status);
+  const raw=await r.json();if(!Array.isArray(raw)||raw.length<205)throw Error('Insufficient '+interval+' candle history');
+  return raw.slice(0,-1).map(k=>({t:k[0],o:+k[1],h:+k[2],l:+k[3],c:+k[4],v:+k[5]}));
+ }
+ const r=await fetchTimeout(FX_API+'/'+encodeURIComponent(symbol)+'/ohlc?interval='+interval+'&limit='+limit);
+ if(!r.ok)throw Error('Forex '+interval+' feed HTTP '+r.status);
+ const d=await r.json();if(!Array.isArray(d.bars))throw Error('Forex '+interval+' bars unavailable');
+ const bars=d.bars.filter(k=>!k.isOpen).map(k=>({t:Date.parse(k.openTime),o:+k.open,h:+k.high,l:+k.low,c:+k.close,v:+(k.tickVolume||0)})).sort((a,b)=>a.t-b.t);
+ if(bars.length<205)throw Error('Insufficient Forex '+interval+' history');
+ return bars;
+}
+async function evaluateSignal(symbol,c){
+ const [m15,h1]=await Promise.all([fetchSignalBars(symbol,'15m',300),fetchSignalBars(symbol,'1h',300)]);
+ const x=calculate(c);
+ let pattern=x.p;
+ if(!pattern[0]){const retest=breakoutRetest(c);if(retest[0])pattern=retest;}
+ const trend15=emaTrend(m15),trend1h=emaTrend(h1),trend5=emaTrend(c);
+ const volumeOk=market!=='crypto'||volumeConfirmed(c);
+ const checks=[pattern[0],x.st,x.md];
+ const sameDirection=pattern[0]!==0&&x.st===pattern[0]&&x.md===pattern[0];
+ const htfOk=trend15!==0&&trend15===trend1h&&trend15===pattern[0]&&trend5===pattern[0];
+ const filtersPass=sameDirection&&htfOk&&volumeOk&&!x.structure.sideways&&x.structure.trend===pattern[0]&&x.rrClear&&x.risk>0;
+ return {...x,p:pattern,trend5,trend15,trend1h,volumeOk,htfOk,filtersPass,checks};
 }
 
 let priceChart=null,candleSeries=null,tradeSock=null,liveChartBar=null,liveChartSymbol='';
@@ -175,7 +224,29 @@ window.addEventListener('resize',()=>{if(priceChart){const host=$('price-chart')
 
 function put(id,value,note,dir){$(id).textContent=value;$(id+'-note').textContent=note;$(id).className=dir>0?'bull':dir<0?'bear':'neutral'}
 function resetAnalysis(message){$('selected').textContent=message;$('entry').textContent='—';$('target-one').textContent='—';$('target-two').textContent='—';$('stoploss').textContent='—';$('strength-value').textContent='0 / 3';$('strength-bar').style.width='0%';$('agreement').textContent='Waiting';$('agreement-note').textContent='Select a pair to calculate the three indicators.';$('agreement-bar').style.width='0%';$('signal').textContent='NO TRADE';$('signal').className='signal no-trade';['candle','st','macd'].forEach(id=>put(id,'—','Waiting for supported data',0));$('refresh').disabled=true;$('updated').textContent='No analysis available'}
-async function analyzePair(symbol){chosen=symbol;updateOverview();$('asset-title').textContent=symbol;$('selected').textContent=symbol+' · Loading closed 5-minute candles…';$('signal').textContent='NO TRADE';$('signal').className='signal';$('refresh').disabled=true;try{let c;if(market==='crypto'){const r=await fetchTimeout(API+'/klines?symbol='+encodeURIComponent(symbol)+'&interval=5m&limit=500');if(!r.ok)throw Error('Binance candle API HTTP '+r.status);const raw=await r.json();if(!Array.isArray(raw)||raw.length<100)throw Error('Not enough candle history');c=raw.slice(0,-1).map(k=>({t:k[0],o:+k[1],h:+k[2],l:+k[3],c:+k[4],v:+k[5]}));var forming=raw.length?{t:raw[raw.length-1][0],o:+raw[raw.length-1][1],h:+raw[raw.length-1][2],l:+raw[raw.length-1][3],c:+raw[raw.length-1][4],v:+raw[raw.length-1][5]}:null;}else{const r=await fetchTimeout(FX_API+'/'+encodeURIComponent(symbol)+'/ohlc?interval=5m&limit=288');if(!r.ok)throw Error('Forex feed HTTP '+r.status);const data=await r.json();if(!Array.isArray(data.bars))throw Error('Forex candle data unavailable');c=data.bars.filter(k=>!k.isOpen).map(k=>({t:Date.parse(k.openTime),o:+k.open,h:+k.high,l:+k.low,c:+k.close,v:+(k.tickVolume||0)})).sort((a,b)=>a.t-b.t);if(c.length<100)throw Error('Not enough closed Forex 5-minute candles');}if(chartInterval==='5m')updatePriceChart(c,symbol,market==='crypto'?forming:null);else await loadChartTimeframe(symbol);if(market==='crypto')connectSelectedTradeStream(symbol);const x=calculate(c);put('candle',x.p[1],x.p[0]?'Closed-candle confirmation passed':'Waiting for pattern / breakout confirmation',x.p[0]);put('st',x.st>0?'BULLISH':x.st<0?'BEARISH':'WAITING','ATR 21 · Factor 1',x.st);put('macd',x.md>0?'BULLISH':x.md<0?'BEARISH':'NEUTRAL',x.m===null?'MACD warming up':'MACD '+x.m.toFixed(6)+' · Signal '+x.sig.toFixed(6),x.md);const checks=[x.p[0],x.st,x.md];let bullCount=0,bearCount=0;for(const direction of checks){if(direction>0)bullCount++;else if(direction<0)bearCount++;}const agree=Math.max(bullCount,bearCount),ready=x.p[0]!==0&&x.st!==0&&x.md!==0&&x.risk>0&&!x.structure.sideways&&x.structure.trend===x.p[0]&&x.rrClear,buy=ready&&x.p[0]===1&&x.st===1&&x.md===1,sell=ready&&x.p[0]===-1&&x.st===-1&&x.md===-1,signalText=buy?'BUY':sell?'SELL':'NO TRADE';$('signal').textContent=signalText;$('signal').className='signal '+(buy?'buy':sell?'sell':'no-trade');$('selected').textContent=signalText+' · '+(buy||sell?'All three checks agree.':'Three checks do not all agree.')+' · Last closed candle '+price(x.last);$('entry').textContent=buy||sell?price(x.last):'—';$('target-one').textContent=buy||sell?price(x.t1):'—';$('target-two').textContent=buy||sell?price(x.t2):'—';$('stoploss').textContent=buy||sell?price(x.stop):'—';$('strength-value').textContent=agree+' / 3';$('strength-bar').style.width=(agree/3*100)+'%';$('agreement').textContent=agree===3?(buy?'BULLISH':'BEARISH'):'MIXED';$('agreement-note').textContent=agree+' of 3 indicators point in the same direction.';$('agreement-bar').style.width=(agree/4*100)+'%';if(buy||sell)addHistory(symbol,signalText,x,c[c.length-1].t);$('updated').textContent='Updated '+new Date().toLocaleTimeString();$('refresh').disabled=false}catch(e){console.error('VIMAL analysis error',e);const detail=e&&e.stack?String(e.stack).split('\\n').slice(0,3).join(' | '):'No stack available';resetAnalysis(symbol+' · Analysis unavailable: '+(e&&e.message?e.message:String(e)));$('updated').textContent='Diagnostic: '+detail;$('asset-title').textContent=symbol;updateOverview()}}
+async function analyzePair(symbol){
+ chosen=symbol;updateOverview();$('asset-title').textContent=symbol;$('selected').textContent=symbol+' · Loading 5m + 15m + 1h confirmation…';$('signal').textContent='NO TRADE';$('signal').className='signal';$('refresh').disabled=true;
+ try{
+  const c=await fetchSignalBars(symbol,'5m',500);
+  if(chartInterval==='5m')updatePriceChart(c,symbol,null);else await loadChartTimeframe(symbol);
+  if(market==='crypto')connectSelectedTradeStream(symbol);
+  const x=await evaluateSignal(symbol,c);
+  put('candle',x.p[1],x.p[0]?'Pattern / breakout confirmation':'Waiting for candle or retest',x.p[0]);
+  put('st',x.st>0?'BULLISH':x.st<0?'BEARISH':'WAITING','Supertrend 21,1',x.st);
+  put('macd',x.md>0?'BULLISH':x.md<0?'BEARISH':'NEUTRAL',x.m===null?'MACD warming up':'MACD 12,26,9',x.md);
+  const agree=x.checks.filter(v=>v!==0).length,buy=x.filtersPass&&x.p[0]===1,sell=x.filtersPass&&x.p[0]===-1,signalText=buy?'BUY':sell?'SELL':'NO TRADE';
+  $('signal').textContent=signalText;$('signal').className='signal '+(buy?'buy':sell?'sell':'no-trade');
+  const reason= !x.htfOk?'15m / 1h EMA trend not aligned':!x.volumeOk?'Crypto volume confirmation failed':x.structure.sideways?'Sideways market':!x.rrClear?'Insufficient 1:2 room':!x.p[0]?'No confirmed pattern / retest':!x.st||!x.md?'Indicator confirmation incomplete':'Trend / momentum mismatch';
+  $('selected').textContent=signalText+' · '+(buy||sell?'All filters confirmed.':reason)+' · 5m entry';
+  $('entry').textContent=buy||sell?price(x.last):'—';$('target-one').textContent=buy||sell?price(x.t1):'—';$('target-two').textContent=buy||sell?price(x.t2):'—';$('stoploss').textContent=buy||sell?price(x.stop):'—';
+  $('strength-value').textContent=(buy||sell?'7':' '+agree)+' / 7';$('strength-bar').style.width=((buy||sell?7:agree)/7*100)+'%';
+  $('agreement').textContent=buy?'BULLISH':sell?'BEARISH':'MIXED';
+  $('agreement-note').textContent='EMA 5m/15m/1h · Supertrend · MACD · '+(x.volumeOk?'Volume OK':'Volume low');
+  $('agreement-bar').style.width=((buy||sell?7:agree)/7*100)+'%';
+  if(buy||sell)addHistory(symbol,signalText,x,c[c.length-1].t);
+  $('updated').textContent='Updated '+new Date().toLocaleTimeString();$('refresh').disabled=false;
+ }catch(e){console.error('VIMAL analysis error',e);resetAnalysis(symbol+' · Analysis unavailable: '+(e&&e.message?e.message:String(e)));$('updated').textContent='Check data feed / timeframe history';$('asset-title').textContent=symbol;updateOverview()}
+}
 
 let scanToken=0,scanBusy=false,scanTimer=null;
 async function scanAllCrypto(){

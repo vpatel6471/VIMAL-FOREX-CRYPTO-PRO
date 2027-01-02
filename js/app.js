@@ -120,8 +120,17 @@ async function evaluateSignal(symbol,c){
  const checks=[pattern[0],x.st,x.md];
  const sameDirection=pattern[0]!==0&&x.st===pattern[0]&&x.md===pattern[0];
  const htfOk=trend15!==0&&trend15===trend1h&&trend15===pattern[0]&&trend5===pattern[0];
- const filtersPass=sameDirection&&htfOk&&volumeOk&&!x.structure.sideways&&x.structure.trend===pattern[0]&&x.rrClear&&x.risk>0;
- return {...x,p:pattern,trend5,trend15,trend1h,volumeOk,htfOk,filtersPass,checks};
+ const reasons=[];
+ if(!pattern[0])reasons.push('No candle/retest pattern');
+ if(pattern[0]&&(x.st!==pattern[0]||x.md!==pattern[0]))reasons.push('Supertrend/MACD mismatch');
+ if(!htfOk)reasons.push('EMA 5m/15m/1h not aligned');
+ if(!volumeOk)reasons.push('Crypto volume below threshold');
+ if(x.structure.sideways)reasons.push('Sideways filter');
+ if(pattern[0]&&x.structure.trend!==pattern[0])reasons.push('Price slope trend mismatch');
+ if(!x.rrClear)reasons.push('1:2 room filter');
+ if(!(x.risk>0))reasons.push('Invalid stop/risk');
+ const filtersPass=reasons.length===0;
+ return {...x,p:pattern,trend5,trend15,trend1h,volumeOk,htfOk,filtersPass,checks,reasons};
 }
 
 let priceChart=null,candleSeries=null,tradeSock=null,liveChartBar=null,liveChartSymbol='';
@@ -226,7 +235,7 @@ let scanToken=0,scanBusy=false,scanTimer=null;
 async function scanAllCrypto(){
  if(!symbols.size||scanBusy)return;
  const run=++scanToken;scanBusy=true;
- const list=[...symbols];let next=0,checked=0,signals=0,failed=0;
+ const list=[...symbols];let next=0,checked=0,signals=0,failed=0;const blockers={},errors={};
  $('market-hint').textContent='Auto-scanning all '+list.length+' Crypto USDT pairs for strict 5-minute BUY / SELL signals…';
  async function worker(){
   while(run===scanToken){
@@ -241,8 +250,8 @@ async function scanAllCrypto(){
     if(c.length<100)throw Error('Insufficient closed candles');
     const x=await evaluateSignal(symbol,c);
     const buy=x.filtersPass&&x.p[0]===1,sell=x.filtersPass&&x.p[0]===-1;
-    if(buy||sell){const before=signalHistory.length;addHistory(symbol,buy?'BUY':'SELL',x,c[c.length-1].t);if(signalHistory.length>before)signals++}
-   }catch(e){failed++}
+    if(buy||sell){const before=signalHistory.length;addHistory(symbol,buy?'BUY':'SELL',x,c[c.length-1].t);if(signalHistory.length>before)signals++}else{x.reasons.forEach(reason=>blockers[reason]=(blockers[reason]||0)+1)}
+   }catch(e){failed++;const msg=String(e&&e.message||e).slice(0,65);errors[msg]=(errors[msg]||0)+1}
    checked++;
    if(checked%20===0||checked===list.length){
     if(market==='crypto')$('market-hint').textContent='Scanning Crypto pairs: '+checked+'/'+list.length+' · New BUY/SELL signals: '+signals;
@@ -253,7 +262,7 @@ async function scanAllCrypto(){
  finally{
   scanBusy=false;
   if(run===scanToken){
-   if(market==='crypto')$('market-hint').textContent='Crypto live spot pairs · Auto-scan checked '+checked+'/'+list.length+' pairs · New signals: '+signals+(failed?' · Data errors: '+failed:'')+'. Next scan in 5 minutes.';
+   if(market==='crypto')$('market-hint').textContent='Crypto scan '+checked+'/'+list.length+' · New signals '+signals+' · Blockers: '+Object.entries(blockers).sort((a,b)=>b[1]-a[1]).slice(0,3).map(([k,v])=>k+' '+v).join(' | ')+(failed?' · Data errors '+failed+' ('+Object.entries(errors).sort((a,b)=>b[1]-a[1]).slice(0,2).map(([k,v])=>k+' '+v).join('; ')+')':'')+'. Next scan 5m.';
   }
  }
 }
@@ -261,7 +270,7 @@ async function scanAllCrypto(){
 let forexScanBusy=false;
 async function scanAllForex(){
  if(forexScanBusy)return;forexScanBusy=true;
- const list=forexPairs;let next=0,checked=0,signals=0,failed=0;
+ const list=forexPairs;let next=0,checked=0,signals=0,failed=0;const blockers={},errors={};
  $('market-hint').textContent='Auto-scanning Forex 5-minute candles: 0/12…';
  async function worker(){while(true){const i=next++;if(i>=list.length)return;const symbol=list[i];try{
   const r=await fetchTimeout(FX_API+'/'+encodeURIComponent(symbol)+'/ohlc?interval=5m&limit=288');if(!r.ok)throw Error('HTTP '+r.status);const d=await r.json();if(!Array.isArray(d.bars))throw Error('No candle bars');
@@ -270,10 +279,10 @@ async function scanAllForex(){
   tickers.set(symbol,{s:symbol,c:last.c,q:0,change:last.c-prev.c,pct});
   const x=await evaluateSignal(symbol,c);
   const buy=x.filtersPass&&x.p[0]===1,sell=x.filtersPass&&x.p[0]===-1;
-  if(buy||sell){const before=signalHistory.length;addHistory(symbol,buy?'BUY':'SELL',x,last.t);if(signalHistory.length>before)signals++}
- }catch(e){failed++}checked++;if(market==='forex')$('market-hint').textContent='Forex scan '+checked+'/12 · New BUY/SELL: '+signals+(failed?' · Data errors: '+failed:'');}}
+  if(buy||sell){const before=signalHistory.length;addHistory(symbol,buy?'BUY':'SELL',x,last.t);if(signalHistory.length>before)signals++}else{x.reasons.forEach(reason=>blockers[reason]=(blockers[reason]||0)+1)}
+ }catch(e){failed++;const msg=String(e&&e.message||e).slice(0,65);errors[msg]=(errors[msg]||0)+1}checked++;if(market==='forex')$('market-hint').textContent='Forex scan '+checked+'/12 · New BUY/SELL: '+signals+(failed?' · Data errors: '+failed:'');}}
  try{await Promise.all(Array.from({length:4},()=>worker()));}finally{forexScanBusy=false;}
- if(market==='forex'){$('market-hint').textContent='Forex 5m scan checked '+checked+'/12 pairs · New signals: '+signals+(failed?' · Data errors: '+failed:'')+'. Next scan in 5 minutes.';status(failed===12?'FOREX DATA ERROR':failed?'FOREX DATA: PARTIAL':'FOREX DATA: LIVE',failed===0);$('overview-source').textContent=failed?'Biquote MT5/CFD feed · '+(12-failed)+'/12 available':'Biquote MT5/CFD feed · 12/12 available';$('ticker').innerHTML=list.map(sym=>{const q=tickers.get(sym);return q?'<span>'+sym+' &nbsp; '+price(q.c)+' &nbsp; <b class="'+(q.pct>=0?'pos':'neg')+'">'+(q.pct>0?'+':'')+q.pct.toFixed(2)+'%</b></span>':''}).join('')||'<span>Forex quotes unavailable</span>';
+ if(market==='forex'){$('market-hint').textContent='Forex scan '+checked+'/12 · New signals '+signals+' · Blockers: '+Object.entries(blockers).sort((a,b)=>b[1]-a[1]).slice(0,3).map(([k,v])=>k+' '+v).join(' | ')+(failed?' · Data errors '+failed+' ('+Object.entries(errors).sort((a,b)=>b[1]-a[1]).slice(0,2).map(([k,v])=>k+' '+v).join('; ')+')':'')+'. Next scan 1m.';status(failed===12?'FOREX DATA ERROR':failed?'FOREX DATA: PARTIAL':'FOREX DATA: LIVE',failed===0);$('overview-source').textContent=failed?'Biquote MT5/CFD feed · '+(12-failed)+'/12 available':'Biquote MT5/CFD feed · 12/12 available';$('ticker').innerHTML=list.map(sym=>{const q=tickers.get(sym);return q?'<span>'+sym+' &nbsp; '+price(q.c)+' &nbsp; <b class="'+(q.pct>=0?'pos':'neg')+'">'+(q.pct>0?'+':'')+q.pct.toFixed(2)+'%</b></span>':''}).join('')||'<span>Forex quotes unavailable</span>';
  $('pairs').innerHTML=list.map(sym=>{const q=tickers.get(sym);return '<tr><td><button class="pair" data-forex="'+sym+'">'+sym+'</button></td><td>'+(q?price(q.c):'—')+'</td><td class="'+(q&&q.pct>=0?'pos':'neg')+'">'+(q?(q.pct>0?'+':'')+q.pct.toFixed(2)+'%':'—')+'</td><td class="'+(q?'pos':'neg')+'">'+(q?'LIVE':'DATA NEEDED')+'</td></tr>'}).join('');$('pair-picker-list').innerHTML=list.map(sym=>{const q=tickers.get(sym);return pairRow(sym,pairIcon(sym),q?price(q.c):'—',q?price(Math.abs(q.change)):'—',q?Math.abs(q.pct).toFixed(2)+'%':'—',q?(q.pct>=0?'pos':'neg'):'neutral')}).join('');updateOpenSignals();}
 }
 async function runBacktest(){

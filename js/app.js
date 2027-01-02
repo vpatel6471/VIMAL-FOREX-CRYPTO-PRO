@@ -100,12 +100,12 @@ async function analyzePair(symbol){chosen=symbol;updateOverview();$('asset-title
 
 let scanToken=0,scanBusy=false,scanTimer=null;
 async function scanAllCrypto(){
- if(market!=='crypto'||!symbols.size||scanBusy)return;
+ if(!symbols.size||scanBusy)return;
  const run=++scanToken;scanBusy=true;
  const list=[...symbols];let next=0,checked=0,signals=0,failed=0;
  $('market-hint').textContent='Auto-scanning all '+list.length+' Crypto USDT pairs for strict 5-minute BUY / SELL signals…';
  async function worker(){
-  while(run===scanToken&&market==='crypto'){
+  while(run===scanToken){
    const idx=next++;if(idx>=list.length)return;
    const symbol=list[idx];
    try{
@@ -122,24 +122,25 @@ async function scanAllCrypto(){
    }catch(e){failed++}
    checked++;
    if(checked%20===0||checked===list.length){
-    $('market-hint').textContent='Scanning Crypto pairs: '+checked+'/'+list.length+' · New BUY/SELL signals: '+signals;
+    if(market==='crypto')$('market-hint').textContent='Scanning Crypto pairs: '+checked+'/'+list.length+' · New BUY/SELL signals: '+signals;
    }
   }
  }
  try{await Promise.all(Array.from({length:5},()=>worker()))}
  finally{
   scanBusy=false;
-  if(run===scanToken&&market==='crypto'){
-   $('market-hint').textContent='Crypto live spot pairs · Auto-scan checked '+checked+'/'+list.length+' pairs · New signals: '+signals+(failed?' · Data errors: '+failed:'')+'. Next scan in 5 minutes.';
+  if(run===scanToken){
+   if(market==='crypto')$('market-hint').textContent='Crypto live spot pairs · Auto-scan checked '+checked+'/'+list.length+' pairs · New signals: '+signals+(failed?' · Data errors: '+failed:'')+'. Next scan in 5 minutes.';
   }
  }
 }
 
+let forexScanBusy=false;
 async function scanAllForex(){
- if(market!=='forex')return;
+ if(forexScanBusy)return;forexScanBusy=true;
  const list=forexPairs;let next=0,checked=0,signals=0,failed=0;
  $('market-hint').textContent='Auto-scanning Forex 5-minute candles: 0/12…';
- async function worker(){while(market==='forex'){const i=next++;if(i>=list.length)return;const symbol=list[i];try{
+ async function worker(){while(true){const i=next++;if(i>=list.length)return;const symbol=list[i];try{
   const r=await fetch(FX_API+'/'+encodeURIComponent(symbol)+'/ohlc?interval=5m&limit=288');if(!r.ok)throw Error('HTTP '+r.status);const d=await r.json();if(!Array.isArray(d.bars))throw Error('No candle bars');
   const c=d.bars.filter(k=>!k.isOpen).map(k=>({t:Date.parse(k.openTime),o:+k.open,h:+k.high,l:+k.low,c:+k.close,v:+(k.tickVolume||0)})).sort((a,b)=>a.t-b.t);
   if(c.length<100)throw Error('Insufficient closed bars');const last=c[c.length-1],prev=c[Math.max(0,c.length-2)],pct=prev.c?(last.c-prev.c)/prev.c*100:0;
@@ -147,8 +148,8 @@ async function scanAllForex(){
   const x=calculate(c),checks=[x.p[0],x.st,x.vd,x.md],pass=!x.structure.sideways&&x.structure.trend===x.p[0]&&x.rrClear;
   const buy=pass&&checks.every(v=>v===1),sell=pass&&checks.every(v=>v===-1);
   if(buy||sell){const before=signalHistory.length;addHistory(symbol,buy?'BUY':'SELL',x,last.t);if(signalHistory.length>before)signals++}
- }catch(e){failed++}checked++;$('market-hint').textContent='Forex scan '+checked+'/12 · New BUY/SELL: '+signals+(failed?' · Data errors: '+failed:'');}}
- await Promise.all(Array.from({length:4},()=>worker()));
+ }catch(e){failed++}checked++;if(market==='forex')$('market-hint').textContent='Forex scan '+checked+'/12 · New BUY/SELL: '+signals+(failed?' · Data errors: '+failed:'');}}
+ try{await Promise.all(Array.from({length:4},()=>worker()));}finally{forexScanBusy=false;}
  if(market==='forex'){$('market-hint').textContent='Forex 5m scan checked '+checked+'/12 pairs · New signals: '+signals+(failed?' · Data errors: '+failed:'')+'. Next scan in 5 minutes.';status(failed===12?'FOREX DATA ERROR':'FOREX DATA: LIVE',failed<12);$('overview-source').textContent='Biquote MT5/CFD feed';$('ticker').innerHTML=list.map(sym=>{const q=tickers.get(sym);return q?'<span>'+sym+' &nbsp; '+price(q.c)+' &nbsp; <b class="'+(q.pct>=0?'pos':'neg')+'">'+(q.pct>0?'+':'')+q.pct.toFixed(2)+'%</b></span>':''}).join('')||'<span>Forex quotes unavailable</span>';
  $('pairs').innerHTML=list.map(sym=>{const q=tickers.get(sym);return '<tr><td><button class="pair" data-forex="'+sym+'">'+sym+'</button></td><td>'+(q?price(q.c):'—')+'</td><td class="'+(q&&q.pct>=0?'pos':'neg')+'">'+(q?(q.pct>0?'+':'')+q.pct.toFixed(2)+'%':'—')+'</td><td class="'+(q?'pos':'neg')+'">'+(q?'LIVE':'DATA NEEDED')+'</td></tr>'}).join('');$('pair-picker-list').innerHTML=list.map(sym=>{const q=tickers.get(sym);return pairRow(sym,pairIcon(sym),q?price(q.c):'—',q?price(Math.abs(q.change)):'—',q?Math.abs(q.pct).toFixed(2)+'%':'—',q?(q.pct>=0?'pos':'neg'):'neutral')}).join('');updateOpenSignals();}
 }
@@ -173,6 +174,6 @@ async function runBacktest(){
 }
 function selectPair(symbol){chosen=symbol;analyzePair(symbol);clearInterval(timer);timer=setInterval(()=>{if(chosen===symbol)analyzePair(symbol)},60000)}
 $('pairs').addEventListener('click',e=>{const b=e.target.closest('[data-pair]');if(b)selectPair(b.dataset.pair)});$('pair-picker-toggle').addEventListener('click',()=>{$('pair-picker-toggle').parentElement.classList.toggle('open')});$('pair-picker-list').addEventListener('click',e=>{const b=e.target.closest('[data-picker-pair]');if(!b)return;const pair=b.dataset.pickerPair;$('pair-picker-toggle').parentElement.classList.remove('open');$('pair-select').value=pair;selectPair(pair)});document.addEventListener('click',e=>{if(!e.target.closest('.pair-picker'))$('pair-picker-toggle').parentElement.classList.remove('open')});$('pair-select').addEventListener('change',e=>{if(e.target.value)selectPair(e.target.value)});$('search').addEventListener('input',render);$('filter').addEventListener('change',render);$('refresh').addEventListener('click',()=>{if(chosen)analyzePair(chosen)});
-async function start(){try{status('Loading Binance symbols…');const r=await fetch(API+'/exchangeInfo');if(!r.ok)throw Error('Exchange list HTTP '+r.status);const d=await r.json();symbols=new Set(d.symbols.filter(x=>x.status==='TRADING'&&x.quoteAsset==='USDT'&&x.isSpotTradingAllowed&&cryptoPairs.includes(x.symbol)).map(x=>x.symbol));scanAllCrypto();if(scanTimer)clearInterval(scanTimer);scanTimer=setInterval(()=>scanAllCrypto(),300000);sock=new WebSocket(WS);sock.onopen=()=>{if(market==='crypto')status('CRYPTO DATA: LIVE',true)};sock.onmessage=e=>{let a;try{a=JSON.parse(e.data)}catch{return}if(!Array.isArray(a))return;a.forEach(x=>{if(symbols.has(x.s)){const o=+x.o,c=+x.c;tickers.set(x.s,{s:x.s,c:x.c,q:+x.q,change:c-o,pct:o?(c-o)/o*100:0})}});updateOpenSignals();render()};sock.onerror=()=>status('CRYPTO DATA ERROR');sock.onclose=()=>{status('CRYPTO RECONNECTING');setTimeout(()=>{if(market==='crypto')start()},5000)}}catch(e){status('DATA SOURCE ERROR: '+e.message)}}
-function setMarket(next){market=next;if(market!=='crypto')scanToken++;renderHistory();updateOverview();const table=$('pairs').closest('.table-wrap');if(table)table.scrollLeft=0;document.querySelectorAll('[data-market]').forEach(b=>b.classList.toggle('active',b.dataset.market===market));$('search').value='';$('filter').value='all';clearInterval(timer);chosen='';if(market==='crypto'){scanAllCrypto();$('market-title').textContent='Crypto Market';$('market-desc').textContent='12 selected major Crypto USDT pairs · Select a pair to analyse.';$('market-hint').textContent='Crypto prices are public Binance spot data. No exchange API key is required.';render();status('CRYPTO DATA: LIVE',sock&&sock.readyState===1);resetAnalysis('કોઈ pair પસંદ કરેલ નથી · Select a crypto pair above.')}else{$('market-title').textContent='Forex Market';$('market-desc').textContent='12 selected major Forex currency pairs.';$('market-hint').textContent='Forex 5-minute OHLC feed · Biquote public MT5/CFD indicative prices · Checking pair availability…';$('pairs').innerHTML=forexPairs.map(x=>'<tr><td><button class="pair" data-forex="'+x+'">'+x+'</button></td><td>—</td><td>—</td><td class="neg">DATA NEEDED</td></tr>').join('');status('FOREX DATA: CONNECTING');$('overview-count').textContent=forexPairs.length+' pairs';$('overview-source').textContent='Biquote MT5 feed';$('pair-select').innerHTML='<option value="">Select Forex Pair</option>'+forexPairs.map(x=>'<option value="'+x+'">'+x+'</option>').join('');$('pair-picker-list').innerHTML=forexPairs.map(x=>pairRow(x,pairIcon(x),'—','—','—','neutral')).join('');$('pair-picker-toggle').textContent='Select Forex Pair  ▾';$('ticker').innerHTML='<span>Loading Forex quotes…</span>';scanAllForex();if(scanTimer)clearInterval(scanTimer);scanTimer=setInterval(scanAllForex,300000);$('asset-title').textContent='Select a Forex pair';resetAnalysis('Forex live 5-minute feed is not connected yet.')}}
+async function start(){try{status('Loading Binance symbols…');const r=await fetch(API+'/exchangeInfo');if(!r.ok)throw Error('Exchange list HTTP '+r.status);const d=await r.json();symbols=new Set(d.symbols.filter(x=>x.status==='TRADING'&&x.quoteAsset==='USDT'&&x.isSpotTradingAllowed&&cryptoPairs.includes(x.symbol)).map(x=>x.symbol));scanAllCrypto();scanAllForex();if(scanTimer)clearInterval(scanTimer);scanTimer=setInterval(()=>{scanAllCrypto();scanAllForex()},300000);sock=new WebSocket(WS);sock.onopen=()=>{if(market==='crypto')status('CRYPTO DATA: LIVE',true)};sock.onmessage=e=>{let a;try{a=JSON.parse(e.data)}catch{return}if(!Array.isArray(a))return;a.forEach(x=>{if(symbols.has(x.s)){const o=+x.o,c=+x.c;tickers.set(x.s,{s:x.s,c:x.c,q:+x.q,change:c-o,pct:o?(c-o)/o*100:0})}});updateOpenSignals();render()};sock.onerror=()=>status('CRYPTO DATA ERROR');sock.onclose=()=>{status('CRYPTO RECONNECTING');setTimeout(()=>{if(market==='crypto')start()},5000)}}catch(e){status('DATA SOURCE ERROR: '+e.message)}}
+function setMarket(next){market=next;renderHistory();updateOverview();const table=$('pairs').closest('.table-wrap');if(table)table.scrollLeft=0;document.querySelectorAll('[data-market]').forEach(b=>b.classList.toggle('active',b.dataset.market===market));$('search').value='';$('filter').value='all';clearInterval(timer);chosen='';if(market==='crypto'){$('market-title').textContent='Crypto Market';$('market-desc').textContent='12 selected major Crypto USDT pairs · Select a pair to analyse.';$('market-hint').textContent='Crypto prices are public Binance spot data. No exchange API key is required.';render();status('CRYPTO DATA: LIVE',sock&&sock.readyState===1);resetAnalysis('કોઈ pair પસંદ કરેલ નથી · Select a crypto pair above.')}else{$('market-title').textContent='Forex Market';$('market-desc').textContent='12 selected major Forex currency pairs.';$('market-hint').textContent='Forex 5-minute OHLC feed · Biquote public MT5/CFD indicative prices · Checking pair availability…';$('pairs').innerHTML=forexPairs.map(x=>'<tr><td><button class="pair" data-forex="'+x+'">'+x+'</button></td><td>—</td><td>—</td><td class="neg">DATA NEEDED</td></tr>').join('');status('FOREX DATA: CONNECTING');$('overview-count').textContent=forexPairs.length+' pairs';$('overview-source').textContent='Biquote MT5 feed';$('pair-select').innerHTML='<option value="">Select Forex Pair</option>'+forexPairs.map(x=>'<option value="'+x+'">'+x+'</option>').join('');$('pair-picker-list').innerHTML=forexPairs.map(x=>pairRow(x,pairIcon(x),'—','—','—','neutral')).join('');$('pair-picker-toggle').textContent='Select Forex Pair  ▾';$('ticker').innerHTML='<span>Loading Forex quotes…</span>';$('asset-title').textContent='Select a Forex pair';resetAnalysis('Forex live 5-minute feed is not connected yet.')}}
 document.querySelectorAll('[data-market]').forEach(b=>b.addEventListener('click',()=>setMarket(b.dataset.market)));$('side-refresh').addEventListener('click',()=>{if(chosen&&market==='crypto')analyzePair(chosen)});$('pairs').addEventListener('click',e=>{const b=e.target.closest('[data-forex]');if(b)selectPair(b.dataset.forex)});$('search').addEventListener('input',()=>{if(market==='forex')$('pairs').innerHTML=forexPairs.filter(x=>x.includes($('search').value.trim().toUpperCase())).map(x=>'<tr><td><button class="pair" data-forex="'+x+'">'+x+'</button></td><td>—</td><td>—</td><td class="neg">DATA NEEDED</td></tr>').join('')||'<tr><td colspan="4">No matching Forex pair.</td></tr>'});$('signal-list-tab').addEventListener('click',()=>{historyMode='today';$('signal-list-tab').classList.add('active');$('history-tab').classList.remove('active');renderHistory()});$('history-tab').addEventListener('click',()=>{historyMode='all';$('history-tab').classList.add('active');$('signal-list-tab').classList.remove('active');renderHistory()});$('backtest-run').addEventListener('click',runBacktest);renderHistory();start();

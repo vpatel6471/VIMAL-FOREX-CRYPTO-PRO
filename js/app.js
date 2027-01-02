@@ -12,7 +12,7 @@ function saveSignals(){localStorage.setItem('vimal_signal_history',JSON.stringif
 const REMOTE_SIGNAL_API='/api/signals';
 function signalId(x){return x.id||[x.symbol,x.candleTime,x.signal].join('_')}
 async function syncRemoteSignals(){
- try{const r=await fetchTimeout(REMOTE_SIGNAL_API,10000);if(!r.ok)throw Error('Remote history HTTP '+r.status);const d=await r.json();if(!Array.isArray(d.signals))return;
+ try{for(const x of signalHistory.filter(x=>(x.result==='ACTIVE'||x.result==='TP1 HIT · ACTIVE')&&Date.now()-Number(x.stamp||0)<90*60000))await sendSignalToServer(x);const r=await fetchTimeout(REMOTE_SIGNAL_API,10000);if(!r.ok)throw Error('Remote history HTTP '+r.status);const d=await r.json();if(!Array.isArray(d.signals))return;
   const map=new Map(signalHistory.map(x=>[signalId(x),x]));
   for(const x of d.signals){const id=signalId(x),old=map.get(id);if(!old||Number(x.updatedAt||0)>=Number(old.updatedAt||0))map.set(id,x)}
   signalHistory.splice(0,signalHistory.length,...[...map.values()].sort((a,b)=>(b.stamp||0)-(a.stamp||0)).slice(0,500));saveSignals();renderHistory();

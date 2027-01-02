@@ -13,7 +13,7 @@ export async function onRequest(context) {
   const crypto=['BTCUSDT','ETHUSDT','SOLUSDT','BNBUSDT','XRPUSDT','DOGEUSDT','ADAUSDT','TRXUSDT','LINKUSDT','AVAXUSDT','SUIUSDT','LTCUSDT'].includes(x.symbol);
   const id=String(x.id||[x.symbol,x.candleTime,x.signal].join('_'));
   await env.DB.prepare("INSERT INTO signals (id,time,stamp,candle_time,symbol,market,signal,entry,t1,t2,sl,atr,risk,result,trailing,last_checked,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,'ACTIVE',0,?,?) ON CONFLICT(id) DO NOTHING")
-   .bind(id,String(x.time||''),Number(x.stamp)||Date.now(),Number(x.candleTime),x.symbol,crypto?'crypto':'forex',x.signal,Number(x.entry),Number(x.t1),Number(x.t2),Number(x.sl),Number(x.atr)||0,Number(x.risk)||0,Number(x.candleTime),Date.now()).run();
+   .bind(id,String(x.time||''),Number(x.stamp)||Date.now(),Number(x.candleTime),x.symbol,crypto?'crypto':'forex',x.signal,Number(x.entry),Number(x.t1),Number(x.t2),Number(x.sl),Number(x.atr)||0,Number(x.risk)||0,Date.now(),Date.now()).run();
   return Response.json({ok:true,id},{headers});
  }
  return Response.json({error:'Method not allowed'},{status:405,headers});

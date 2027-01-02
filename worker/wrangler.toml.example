@@ -1,0 +1,11 @@
+name = "vimal-forex-signal-monitor"
+main = "signal-monitor.js"
+compatibility_date = "2026-12-01"
+
+[triggers]
+crons = ["* * * * *"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "vimal-forex-signals"
+database_id = "REPLACE_WITH_CLOUDFLARE_D1_DATABASE_ID"
